@@ -72,6 +72,15 @@ spec:
           cpu: "4"
 ```
 
+Both `karpenter.nodeClasses.default.kubelet` and
+`karpenter.nodeClasses.storageNvme.kubelet` accept native EC2NodeClass kubelet
+settings, for example `kubelet: {maxPods: 110}` for a cluster whose CNI supports
+that density. Omit the field to retain Karpenter's defaults. Set pod limits here
+for Karpenter's scheduler. With `amiFamily: Custom`, also set matching kubelet
+values in `userData`: Karpenter does not bootstrap those settings for that family.
+Raising the pod count does not add CPU or
+memory, and applying a changed NodeClass can trigger worker replacement.
+
 ## Move CoreDNS to Karpenter EC2 nodes
 
 Use this rollout on a running cluster with healthy CoreDNS, a Ready Karpenter
@@ -113,7 +122,9 @@ original placement is available for rollback.
    See [the resulting example](examples/eksclusters/coredns-on-karpenter.yaml).
 4. Verify both CoreDNS Pods are Ready on EC2 nodes and the `kube-dns` Service
    has healthy endpoints. Check Kubernetes Service and external DNS lookups
-   from both EC2 and Fargate.
+   from both EC2 and Fargate. CoreDNS prefers separate nodes. After a drain,
+   both replicas can run on the same node. Check the endpoints before
+   draining another node.
 
 For rollback, revert the CoreDNS commit first and confirm both replicas are
 healthy on Fargate. Then revert the Karpenter DNS commit if you want the
