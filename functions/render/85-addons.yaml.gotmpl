@@ -4,7 +4,8 @@
 {{- $obs := $state.observed }}
 {{- $readiness := $obs._readiness }}
 {{- /* Keep the installed add-on through missing prerequisite observations. */}}
-{{- $keepCoredns := or (hasKey $obs._raw "addon-coredns") (and (ne $ec.fargate.resourceName "fargate-profile") (hasKey $obs._raw "karpenter-release")) }}
+{{- $observedCoredns := hasKey $obs._raw "addon-coredns" }}
+{{- $keepCoredns := or $observedCoredns (and (ne $ec.fargate.resourceName "fargate-profile") (hasKey $obs._raw "karpenter-release")) }}
 
 {{- $addons := list
   (dict "key" "vpcCni" "resource" "vpc-cni" "addonName" "vpc-cni")
@@ -18,7 +19,7 @@
 {{- $hasEbsRole := or (ne $addon.key "ebsCsi") (ne ($obs.ebsCsiIrsa.roleArn | default "") "") }}
 {{- $isCoredns := eq $addon.key "coredns" }}
 {{- $hasFargateProfile := or (not $isCoredns) (not $ec.fargate.enabled) (ne ($obs.fargateProfile.id | default "") "") $keepCoredns }}
-{{- if and $cfg.enabled $hasEbsRole $hasFargateProfile (or $ec.render.addons (and $isCoredns $keepCoredns)) }}
+{{- if and $cfg.enabled $hasEbsRole $hasFargateProfile (or $ec.render.addons (and $isCoredns $observedCoredns)) }}
 ---
 apiVersion: eks.aws.m.upbound.io/v1beta1
 kind: Addon
