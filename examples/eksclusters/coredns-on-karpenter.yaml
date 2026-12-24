@@ -1,0 +1,23 @@
+# Migration target for a running EKSCluster, after changing Karpenter's DNS
+# policy to Default and verifying it can provision capacity.
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: EKSCluster
+metadata:
+  name: standard
+  namespace: default
+spec:
+  clusterName: standard
+  region: us-east-2
+  accountId: "123456789012"
+  version: "1.35"
+  ipFamily: ipv6
+  subnetIds:
+    - subnet-0000000000000000a
+    - subnet-0000000000000000b
+  karpenter:
+    values:
+      dnsPolicy: Default
+  addons:
+    coredns:
+      configurationValues: |-
+        {"computeType":"ec2","nodeSelector":{"karpenter.sh/nodepool":"hops-apps"}}

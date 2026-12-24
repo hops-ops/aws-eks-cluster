@@ -94,8 +94,8 @@ spec:
       version: {{ $ec.karpenter.chartVersion | quote }}
     namespace: {{ $ec.karpenter.namespace }}
     wait: true
-    {{- /* Retain working auth/settings while the migration's IRSA observation is absent. */}}
-    {{- if and (eq ($obs.karpenterIrsa.roleArn | default "") "") (hasKey $obs._raw "karpenter-release") }}
+    {{- /* Retain working auth/settings when upstream observations are incomplete. */}}
+    {{- if and (hasKey $obs._raw "karpenter-release") (or (not $obs.karpenterIrsa.roleArn) (not $obs.cluster.endpoint)) }}
     values:
       {{- toYaml $obs.karpenterRelease.values | nindent 6 }}
     {{- else if gt (len $ec.karpenter.overrideAllValues) 0 }}
@@ -226,7 +226,8 @@ spec:
 {{- end }}
 {{- end }}
 
-{{- if $ec.render.karpenterCapacity }}
+{{- if $ec.karpenter.enabled }}
+{{- $createCapacity := $ec.render.createKarpenterCapacity }}
 {{- $nodeClassBase := dict
   "role" $obs.nodeRole.name
   "securityGroupSelectorTerms" (list (dict "id" $obs.cluster.securityGroupId))
@@ -243,8 +244,11 @@ spec:
   {{- end }}
 {{- end }}
 
+{{- $nodeClassInputsReady := and $obs.nodeRole.name $obs.cluster.securityGroupId (gt (len $nodeClassBase.subnetSelectorTerms) 0) }}
 {{- range $class := list $ec.karpenter.nodeClasses.default $ec.karpenter.nodeClasses.storageNvme }}
-{{- if $class.enabled }}
+{{- $nodeClassResourceName := printf "ec2-nodeclass-%s" $class.name }}
+{{- $observedClass := get $obs._raw $nodeClassResourceName | default dict }}
+{{- if and $class.enabled (or $observedClass (and $createCapacity $nodeClassInputsReady)) }}
 {{- $classSpec := mergeOverwrite (deepCopy $nodeClassBase) (dict
   "amiFamily" $class.amiFamily
   "tags" (merge (dict
@@ -268,6 +272,9 @@ spec:
 {{- if $class.metadataOptions }}
   {{- $_ := set $classSpec "metadataOptions" $class.metadataOptions }}
 {{- end }}
+{{- if not $nodeClassInputsReady }}
+  {{- $classSpec = $observedClass.resource.spec.forProvider.manifest.spec }}
+{{- end }}
 ---
 apiVersion: kubernetes.m.crossplane.io/v1alpha1
 kind: Object
@@ -275,7 +282,7 @@ metadata:
   name: {{ $ec.cluster.name }}-{{ $class.name }}
   labels: {{ $ec.labels | toJson }}
   annotations:
-    {{ setResourceNameAnnotation (printf "ec2-nodeclass-%s" $class.name) }}
+    {{ setResourceNameAnnotation $nodeClassResourceName }}
 spec:
   managementPolicies: {{ $ec.managementPolicies | toJson }}
   forProvider:
@@ -290,7 +297,6 @@ spec:
     name: {{ $ec.cluster.name }}
     kind: ProviderConfig
 
-{{- $nodeClassResourceName := printf "ec2-nodeclass-%s" $class.name }}
 {{- $nodeClassReady := get $readiness $nodeClassResourceName | default false }}
 {{- if and $nodeClassReady $k8sProviderConfigReady }}
 ---
@@ -363,7 +369,7 @@ spec:
 {{- end }}
 {{- end }}
 
-{{- if $ec.karpenter.nodePools.default.enabled }}
+{{- if and $ec.karpenter.nodePools.default.enabled (or $createCapacity (hasKey $obs._raw "nodepool-default")) }}
 ---
 apiVersion: kubernetes.m.crossplane.io/v1alpha1
 kind: Object

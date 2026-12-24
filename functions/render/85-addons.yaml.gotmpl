@@ -3,10 +3,9 @@
 {{- $ec := $state.ekscluster }}
 {{- $obs := $state.observed }}
 {{- $readiness := $obs._readiness }}
-{{- /* Retain established CoreDNS while an explicit replacement profile starts. */}}
-{{- $keepCoredns := and (ne $ec.fargate.resourceName "fargate-profile") (or (ne ($obs.addons.coredns.id | default "") "") (hasKey $obs._raw "karpenter-release")) }}
+{{- /* Keep the installed add-on through missing prerequisite observations. */}}
+{{- $keepCoredns := or (hasKey $obs._raw "addon-coredns") (and (ne $ec.fargate.resourceName "fargate-profile") (hasKey $obs._raw "karpenter-release")) }}
 
-{{- if $ec.render.addons }}
 {{- $addons := list
   (dict "key" "vpcCni" "resource" "vpc-cni" "addonName" "vpc-cni")
   (dict "key" "coredns" "resource" "coredns" "addonName" "coredns")
@@ -17,8 +16,9 @@
 {{- range $addon := $addons }}
 {{- $cfg := get $ec.addons $addon.key }}
 {{- $hasEbsRole := or (ne $addon.key "ebsCsi") (ne ($obs.ebsCsiIrsa.roleArn | default "") "") }}
-{{- $hasFargateProfile := or (ne $addon.key "coredns") (not $ec.fargate.enabled) (ne ($obs.fargateProfile.id | default "") "") $keepCoredns }}
-{{- if and $cfg.enabled $hasEbsRole $hasFargateProfile }}
+{{- $isCoredns := eq $addon.key "coredns" }}
+{{- $hasFargateProfile := or (not $isCoredns) (not $ec.fargate.enabled) (ne ($obs.fargateProfile.id | default "") "") $keepCoredns }}
+{{- if and $cfg.enabled $hasEbsRole $hasFargateProfile (or $ec.render.addons (and $isCoredns $keepCoredns)) }}
 ---
 apiVersion: eks.aws.m.upbound.io/v1beta1
 kind: Addon
@@ -94,7 +94,6 @@ spec:
     kind: Addon
     resourceRef:
       name: {{ $ec.cluster.name }}-{{ $addon.resource }}
-{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
