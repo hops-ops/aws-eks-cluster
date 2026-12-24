@@ -483,7 +483,7 @@ _items = [
                             name = "karpenter"
                             repository = "oci://public.ecr.aws/karpenter"
                             # renovate: datasource=docker depName=karpenter/karpenter registryUrl=https://public.ecr.aws
-                            version = "1.15.5"
+                            version = "1.16.0"
                         }
                         values.settings = {
                             clusterName = "test-cluster"

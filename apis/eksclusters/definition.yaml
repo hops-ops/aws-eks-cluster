@@ -244,7 +244,7 @@ spec:
                   chartVersion:
                     type: string
                     # renovate: datasource=docker depName=karpenter/karpenter registryUrl=https://public.ecr.aws
-                    default: "1.15.5"
+                    default: "1.16.0"
                   serviceAccountName:
                     type: string
                     default: karpenter
