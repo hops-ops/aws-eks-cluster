@@ -313,6 +313,44 @@ _bootstrap_observed = [_control_plane_role, _node_role, _fargate_role, _ec2_spot
 _cluster_observed = _bootstrap_observed + [_cluster, _cluster_auth, _oidc_provider, _fargate_profile]
 _ready_observed = _cluster_observed + [_karpenter_irsa, _ebs_irsa, _karpenter_namespace, _coredns_addon, _karpenter_release, _ebs_addon]
 
+
+_not_ready = [{type = "Ready", status = "False", reason = "Unavailable"}]
+
+_existing_nodeclass = {
+    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+    kind = "Object"
+    metadata = {
+        name = "test-cluster-hops-default"
+        annotations = {"crossplane.io/composition-resource-name" = "ec2-nodeclass-hops-default"}
+    }
+    spec.forProvider.manifest = {
+        apiVersion = "karpenter.k8s.aws/v1"
+        kind = "EC2NodeClass"
+        metadata.name = "hops-default"
+        spec = {
+            role = "test-cluster-node"
+            securityGroupSelectorTerms = [{id = "sg-previously-observed"}]
+            subnetSelectorTerms = [{id = "subnet-aaa"}, {id = "subnet-bbb"}]
+        }
+    }
+    status.conditions = _ready
+}
+
+_existing_nodepool = {
+    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+    kind = "Object"
+    metadata = {
+        name = "test-cluster-hops-apps"
+        annotations = {"crossplane.io/composition-resource-name" = "nodepool-default"}
+    }
+    spec.forProvider.manifest = {
+        apiVersion = "karpenter.sh/v1"
+        kind = "NodePool"
+        metadata.name = "hops-apps"
+    }
+    status.conditions = _ready
+}
+
 _items = [
     metav1alpha1.CompositionTest {
         metadata.name = "minimal-renders-bootstrap-primitives"
@@ -766,6 +804,118 @@ _items = [
                     by.resourceRef.name = "test-cluster-a-bootstrap"
                 }
             }]
+        }
+    }
+
+
+    metav1alpha1.CompositionTest {
+        metadata.name = "coredns-update-keeps-karpenter-release"
+        spec = {
+            compositionPath = "apis/eksclusters/composition.yaml"
+            xrdPath = "apis/eksclusters/definition.yaml"
+            timeoutSeconds = 120
+            validate = False
+            xr = awsv1alpha1.EKSCluster {
+                metadata.name = "test-cluster"
+                spec = _base_spec | {
+                    karpenter.values.dnsPolicy = "Default"
+                    addons.coredns.configurationValues = '{"computeType":"ec2","nodeSelector":{"karpenter.sh/nodepool":"hops-apps"}}'
+                }
+            }
+            observedResources = [r for r in _ready_observed if r.metadata.name != "test-cluster-coredns"] + [
+                _coredns_addon | {status.conditions = _not_ready}
+            ]
+            assertResources = [
+                {
+                    apiVersion = "helm.m.crossplane.io/v1beta1"
+                    kind = "Release"
+                    metadata.name = "test-cluster-karpenter"
+                    spec.forProvider.values.dnsPolicy = "Default"
+                }
+                {
+                    apiVersion = "eks.aws.m.upbound.io/v1beta1"
+                    kind = "Addon"
+                    metadata.name = "test-cluster-coredns"
+                    spec.forProvider.configurationValues = '{"computeType":"ec2","nodeSelector":{"karpenter.sh/nodepool":"hops-apps"}}'
+                }
+            ]
+        }
+    }
+
+    metav1alpha1.CompositionTest {
+        metadata.name = "karpenter-helm-update-keeps-existing-capacity"
+        spec = {
+            compositionPath = "apis/eksclusters/composition.yaml"
+            xrdPath = "apis/eksclusters/definition.yaml"
+            timeoutSeconds = 120
+            validate = False
+            xr = awsv1alpha1.EKSCluster {
+                metadata.name = "test-cluster"
+                spec = _base_spec | {karpenter.values.dnsPolicy = "Default"}
+            }
+            observedResources = [r for r in _ready_observed if r.kind != "Release"] + [
+                _karpenter_release | {status.conditions = _not_ready}
+                _existing_nodepool
+                _existing_nodeclass
+            ]
+            assertResources = [
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "test-cluster-hops-default"
+                    spec.forProvider.manifest.spec.role = "test-cluster-node"
+                }
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "test-cluster-hops-apps"
+                    spec.forProvider.manifest.spec.template.spec.nodeClassRef.name = "hops-default"
+                }
+            ]
+        }
+    }
+
+    metav1alpha1.CompositionTest {
+        metadata.name = "missing-prerequisites-keep-established-dns-and-capacity"
+        spec = {
+            compositionPath = "apis/eksclusters/composition.yaml"
+            xrdPath = "apis/eksclusters/definition.yaml"
+            timeoutSeconds = 120
+            validate = False
+            xr = awsv1alpha1.EKSCluster {
+                metadata.name = "test-cluster"
+                spec = _base_spec
+            }
+            observedResources = [
+                r for r in _ready_observed
+                if r.kind not in ["Cluster", "ClusterAuth", "FargateProfile"] and r.metadata.name != "test-cluster-node"
+            ] + [_existing_nodepool, _existing_nodeclass]
+            assertResources = [
+                {
+                    apiVersion = "helm.m.crossplane.io/v1beta1"
+                    kind = "Release"
+                    metadata.name = "test-cluster-karpenter"
+                    spec.forProvider.values = _karpenter_release.spec.forProvider.values
+                }
+                {
+                    apiVersion = "eks.aws.m.upbound.io/v1beta1"
+                    kind = "Addon"
+                    metadata.name = "test-cluster-coredns"
+                    spec.forProvider.addonName = "coredns"
+                }
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "test-cluster-hops-default"
+                    spec.forProvider.manifest = _existing_nodeclass.spec.forProvider.manifest
+                }
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "test-cluster-hops-apps"
+                    spec.forProvider.manifest.kind = "NodePool"
+                }
+            ]
         }
     }
 

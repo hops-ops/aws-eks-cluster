@@ -81,6 +81,57 @@ values in `userData`: Karpenter does not bootstrap those settings for that famil
 Raising the pod count does not add CPU or
 memory, and applying a changed NodeClass can trigger worker replacement.
 
+## Move CoreDNS to Karpenter EC2 nodes
+
+Use this rollout on a running cluster with healthy CoreDNS, a Ready Karpenter
+NodePool, and room for two CoreDNS replicas on separate EC2 nodes. Keep the
+current Fargate profile and its CoreDNS selector through the rollout so the
+original placement is available for rollback.
+
+1. Upgrade the EKSCluster configuration to a release that retains the
+   Karpenter Release, NodePools, and EC2NodeClasses through readiness changes.
+   Verify the cluster and Karpenter remain healthy before changing the claim.
+2. Make the Karpenter DNS policy change in its own commit in the management
+   control plane's GitOps repository. The controller uses the Fargate host
+   resolver, which allows it to provision EC2 even when cluster DNS is
+   unavailable. [Karpenter DNS setup](https://karpenter.sh/docs/getting-started/getting-started-with-karpenter/)
+
+   ```yaml
+   spec:
+     karpenter:
+       values:
+         dnsPolicy: Default
+   ```
+
+   Wait for the Karpenter Deployment rollout, then verify Karpenter can
+   provision a new node. If the claim uses `overrideAllValues`, set
+   `dnsPolicy` there and preserve the rest of the override.
+3. In a second commit, update the managed CoreDNS add-on configuration. Merge
+   these fields into any existing configuration, preserving the Corefile,
+   replica count, and disruption settings. Use the label value of the
+   intended Karpenter NodePool.
+
+   ```yaml
+   spec:
+     addons:
+       coredns:
+         configurationValues: |-
+           {"computeType":"ec2","nodeSelector":{"karpenter.sh/nodepool":"hops-apps"}}
+   ```
+
+   See [the resulting example](examples/eksclusters/coredns-on-karpenter.yaml).
+4. Verify both CoreDNS Pods are Ready on EC2 nodes and the `kube-dns` Service
+   has healthy endpoints. Check Kubernetes Service and external DNS lookups
+   from both EC2 and Fargate. CoreDNS prefers separate nodes. After a drain,
+   both replicas can run on the same node. Check the endpoints before
+   draining another node.
+
+For rollback, revert the CoreDNS commit first and confirm both replicas are
+healthy on Fargate. Then revert the Karpenter DNS commit if you want the
+previous resolver policy. The Fargate profile remains available for this
+rollback. AWS Fargate profiles are immutable. Treat any selector cleanup as
+a separate migration. [Fargate profile behavior](https://docs.aws.amazon.com/eks/latest/userguide/fargate-profile.html)
+
 ## Import
 
 Use `managementPolicies` without `Delete` when adopting existing cluster

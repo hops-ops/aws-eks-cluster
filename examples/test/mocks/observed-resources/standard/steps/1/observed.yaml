@@ -1,6 +1,7 @@
 apiVersion: iam.aws.m.upbound.io/v1beta1
 kind: Role
 metadata:
+  namespace: default
   name: standard-controlplane
   annotations:
     crossplane.io/composition-resource-name: iam-role-controlplane
@@ -17,6 +18,7 @@ status:
 apiVersion: iam.aws.m.upbound.io/v1beta1
 kind: Role
 metadata:
+  namespace: default
   name: standard-node
   annotations:
     crossplane.io/composition-resource-name: iam-role-node
@@ -33,6 +35,7 @@ status:
 apiVersion: iam.aws.m.upbound.io/v1beta1
 kind: Role
 metadata:
+  namespace: default
   name: standard-fargate
   annotations:
     crossplane.io/composition-resource-name: iam-role-fargate
@@ -49,6 +52,7 @@ status:
 apiVersion: iam.aws.m.upbound.io/v1beta1
 kind: ServiceLinkedRole
 metadata:
+  namespace: default
   name: standard-ec2-spot-service-linked-role
   annotations:
     crossplane.io/composition-resource-name: iam-service-linked-role-ec2-spot
@@ -65,6 +69,7 @@ status:
 apiVersion: kms.aws.m.upbound.io/v1beta1
 kind: Key
 metadata:
+  namespace: default
   name: standard-secrets
   annotations:
     crossplane.io/composition-resource-name: kms-key
@@ -80,6 +85,7 @@ status:
 apiVersion: sqs.aws.m.upbound.io/v1beta1
 kind: Queue
 metadata:
+  namespace: default
   name: standard-karpenter
   annotations:
     crossplane.io/composition-resource-name: karpenter-queue
