@@ -88,9 +88,16 @@ NodePool, and room for two CoreDNS replicas on separate EC2 nodes. Keep the
 current Fargate profile and its CoreDNS selector through the rollout so the
 original placement is available for rollback.
 
-1. Upgrade the EKSCluster configuration to a release that retains the
-   Karpenter Release, NodePools, and EC2NodeClasses through readiness changes.
-   Verify the cluster and Karpenter remain healthy before changing the claim.
+1. Upgrade the EKSCluster configuration to v0.10.1 or later. This release
+   retains the Karpenter Release, NodePools, and EC2NodeClasses through
+   readiness changes. Verify the cluster and Karpenter are healthy before
+   changing the claim.
+
+   If Crossplane reports a renderer digest conflict, keep the existing
+   `hops-ops-aws-eks-clusterrender` Function name and pin its `spec.package`
+   to `ghcr.io/hops-ops/aws-eks-cluster_render@sha256:<digest>`. Use the
+   digest required by the new ConfigurationRevision. Update both package
+   pins in Git and verify that the Configuration and Function are Healthy.
 2. Make the Karpenter DNS policy change in its own commit in the management
    control plane's GitOps repository. The controller uses the Fargate host
    resolver, which allows it to provision EC2 even when cluster DNS is
