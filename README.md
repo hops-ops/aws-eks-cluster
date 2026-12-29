@@ -175,6 +175,59 @@ spec:
     externalName: arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-2.amazonaws.com/id/EXAMPLE
 ```
 
+### Observe only, with zero planned change
+
+To prove an existing cluster matches before managing it, import with
+`managementPolicies: ["Observe"]` and state what is in AWS today.
+
+**External names.** `externalName` (cluster), `iam.controlPlaneRole.externalName`,
+`iam.nodeRole.externalName`, `fargate.podExecutionRole.externalName`,
+`iam.nodeCniIpv6Policy.externalName` (names, not ARNs), `kms.externalName`
+(key ID), `kms.alias.externalName`, `oidc.externalName` (ARN),
+`karpenter.interruptionQueue.externalName` (queue URL; the queue policy is
+found by it too), and `karpenter.irsa.{role,policy}.externalName` and
+`addons.ebsCsi.irsa.{role,policy}.externalName` for the nested IRSA roles and
+policies. Role policy attachments need no field: the composition always writes
+their external name, `<role name>/<policy ARN>`, which is how the provider
+identifies them. A role with another name or a path is written with both
+wherever its ARN appears.
+
+**`forProvider`.** Each tagged resource takes a `forProvider` next to its
+external name: the cluster (`spec.forProvider`), `iam.controlPlaneRole`,
+`iam.nodeRole`, `iam.nodeCniIpv6Policy`, `fargate.podExecutionRole`, `fargate`
+(the profile), `kms`, `oidc`, `addons.<name>`, `karpenter.interruptionQueue`,
+`karpenter.interruptionQueue.rules.<name>`, and the nested IRSA
+`karpenter.irsa.{role,policy}` and `addons.ebsCsi.irsa.{role,policy}`. The node
+access entry has `iam.nodeRole.accessEntry.forProvider`. Each key replaces the
+whole value the composition writes for that key, or adds one it does not
+write. Leave it out to keep the composition's values.
+
+| To state | Set |
+|----------|-----|
+| A resource's tags | `<resource>.forProvider.tags`: the complete tag map of that one resource. It replaces `Name`, the `hops.ops.com.ai/*` tags and `spec.tags`. `{}` means no tags |
+| Authentication mode, creator admin | `forProvider.accessConfig` (whole block) |
+| Encryption resources or key | `forProvider.encryptionConfig` (whole block, including `provider.keyArn`); no secrets encryption: `encryptionEnabled: false` |
+| KMS key description, deletion window | `kms.forProvider.description`, `kms.forProvider.deletionWindowInDays` |
+| OIDC client IDs, thumbprints | `oidc.forProvider.clientIdList`, `oidc.forProvider.thumbprintList`; no IAM OIDC provider: `oidc.enabled: false` |
+| Role trust policy, path | `<role>.forProvider.assumeRolePolicy`, `.path` |
+| Node access entry type | `iam.nodeRole.accessEntry.forProvider.type` |
+| Add-on conflict resolution | `addons.<name>.forProvider.resolveConflictsOnCreate`, `.resolveConflictsOnUpdate`; an add-on the cluster lacks: `addons.<name>.enabled: false` |
+| EBS CSI and Karpenter IRSA policy documents | `addons.ebsCsi.irsa.policy.forProvider.policy`, `karpenter.irsa.policy.forProvider.policy` |
+
+**ClusterAuth.** `ClusterAuth` ignores `managementPolicies`: it writes a
+kubeconfig Secret for the cluster as soon as the cluster is observed. Set
+`clusterAuth.enabled: false` for an Observe-only import. It defaults to `true`
+because a managed cluster switched to `["Observe"]` still needs its
+kubeconfig. Unlike `useExistingProviderConfigs`, it does not hand Karpenter and
+storage to existing ProviderConfigs: nothing in the cluster is rendered.
+
+See `examples/eksclusters/import-observe.yaml`. The nested IRSA fields need an
+`aws-irsa` release that has `role.forProvider` and `policy.forProvider`.
+
+**Not importable yet.** An encryption key with no alias; a cluster without the
+node access entry; an add-on this package does not know; the EBS CSI add-on
+without an IRSA role; ARNs outside the `aws` partition.
+
 ## Reuse in-cluster provider configs
 
 For a self-managed EKS cluster with existing namespaced Kubernetes and Helm

@@ -35,6 +35,10 @@ spec:
     {{- if $ec.iam.permissionsBoundary }}
     permissionsBoundary: {{ $ec.iam.permissionsBoundary }}
     {{- end }}
+    {{- /* iam.controlPlaneRole.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.iam.controlPlaneRole.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
@@ -69,6 +73,10 @@ spec:
     tags: {{ merge (dict "Name" $ec.iam.nodeRoleName) $ec.tags | toJson }}
     {{- if $ec.iam.permissionsBoundary }}
     permissionsBoundary: {{ $ec.iam.permissionsBoundary }}
+    {{- end }}
+    {{- /* iam.nodeRole.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.iam.nodeRole.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
     {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
@@ -105,6 +113,10 @@ spec:
     tags: {{ merge (dict "Name" $ec.iam.fargateRoleName) $ec.tags | toJson }}
     {{- if $ec.iam.permissionsBoundary }}
     permissionsBoundary: {{ $ec.iam.permissionsBoundary }}
+    {{- end }}
+    {{- /* fargate.podExecutionRole.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.iam.fargateRole.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
     {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}

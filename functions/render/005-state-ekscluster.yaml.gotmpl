@@ -6,6 +6,13 @@
 {{- $controlPlaneRoleName := printf "%s-controlplane" $eff.clusterName }}
 {{- $nodeRoleName := printf "%s-node" $eff.clusterName }}
 {{- $fargateRoleName := printf "%s-fargate" $eff.clusterName }}
+{{- $nodeCniIpv6PolicyName := printf "%s-node-cni-ipv6" $eff.clusterName }}
+{{- /* Names and ARNs in AWS. A role or policy keeps the name it has in AWS
+     (its external name, when one is given) and its path (forProvider.path). */}}
+{{- $controlPlaneRoleAwsName := $eff.iam.controlPlaneRole.externalName | default $controlPlaneRoleName }}
+{{- $nodeRoleAwsName := $eff.iam.nodeRole.externalName | default $nodeRoleName }}
+{{- $fargateRoleAwsName := $eff.fargate.podExecutionRole.externalName | default $fargateRoleName }}
+{{- $nodeCniIpv6PolicyAwsName := $eff.iam.nodeCniIpv6Policy.externalName | default $nodeCniIpv6PolicyName }}
 {{- $karpenterIrsaName := printf "%s-karpenter" $eff.clusterName }}
 {{- $ebsCsiIrsaName := printf "%s-ebs-csi" $eff.clusterName }}
 {{- $queueName := $eff.karpenter.interruptionQueue.name }}
@@ -15,7 +22,7 @@
 {{- $renderIamAttachments := ne ($obs.controlPlaneRole.arn | default "") "" }}
 {{- $renderKms := $eff.encryptionEnabled }}
 {{- $renderCluster := and (ne ($obs.controlPlaneRole.arn | default "") "") (or (not $eff.encryptionEnabled) (ne ($obs.kms.arn | default "") "")) }}
-{{- $renderClusterAuth := and (not $eff.useExistingProviderConfigs) (ne ($obs.cluster.endpoint | default "") "") }}
+{{- $renderClusterAuth := and $eff.clusterAuth.enabled (not $eff.useExistingProviderConfigs) (ne ($obs.cluster.endpoint | default "") "") }}
 {{- $renderProviderConfigs := and (not $eff.useExistingProviderConfigs) $obs.clusterAuth.ready }}
 {{- $clusterCredentialsReady := ternary $obs.cluster.ready $obs.clusterAuth.ready $eff.useExistingProviderConfigs }}
 {{- $renderOidc := and $eff.oidc.enabled (ne ($obs.cluster.oidcIssuer | default "") "") }}
@@ -55,9 +62,14 @@
     "controlPlaneRoleName" $controlPlaneRoleName
     "nodeRoleName" $nodeRoleName
     "fargateRoleName" $fargateRoleName
-    "controlPlaneRoleArn" (printf "arn:aws:iam::%s:role/%s" $eff.accountId $controlPlaneRoleName)
-    "nodeRoleArn" (printf "arn:aws:iam::%s:role/%s" $eff.accountId $nodeRoleName)
-    "fargateRoleArn" (printf "arn:aws:iam::%s:role/%s" $eff.accountId $fargateRoleName)
+    "controlPlaneRoleAwsName" $controlPlaneRoleAwsName
+    "nodeRoleAwsName" $nodeRoleAwsName
+    "fargateRoleAwsName" $fargateRoleAwsName
+    "controlPlaneRoleArn" (printf "arn:aws:iam::%s:role%s%s" $eff.accountId ($eff.iam.controlPlaneRole.forProvider.path | default "/") $controlPlaneRoleAwsName)
+    "nodeRoleArn" (printf "arn:aws:iam::%s:role%s%s" $eff.accountId ($eff.iam.nodeRole.forProvider.path | default "/") $nodeRoleAwsName)
+    "fargateRoleArn" (printf "arn:aws:iam::%s:role%s%s" $eff.accountId ($eff.fargate.podExecutionRole.forProvider.path | default "/") $fargateRoleAwsName)
+    "nodeCniIpv6Policy" $eff.iam.nodeCniIpv6Policy
+    "nodeCniIpv6PolicyArn" (printf "arn:aws:iam::%s:policy%s%s" $eff.accountId ($eff.iam.nodeCniIpv6Policy.forProvider.path | default "/") $nodeCniIpv6PolicyAwsName)
     "ec2SpotServiceLinkedRoleArn" $ec2SpotServiceLinkedRoleArn
     "permissionsBoundary" $eff.permissionsBoundary
     "controlPlaneRole" $eff.iam.controlPlaneRole
@@ -79,6 +91,7 @@
   "clusterCredentialsReady" $clusterCredentialsReady
   "managementPolicies" $eff.managementPolicies
   "externalName" $eff.externalName
+  "forProvider" $eff.forProvider
   "kms" $eff.kms
   "adminRoleArn" $eff.adminRoleArn
   "accessEntries" $eff.accessEntries

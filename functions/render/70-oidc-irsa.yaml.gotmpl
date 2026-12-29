@@ -25,6 +25,10 @@ spec:
     thumbprintList:
     - 9e99a48a9960b14926bb7f3b02e22da2b0ab7280
     url: {{ $obs.cluster.oidcIssuer }}
+    {{- /* oidc.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.oidc.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
@@ -77,10 +81,16 @@ spec:
     {{- if (($ec.karpenter.irsa.role | default dict).externalName | default "") }}
     externalName: {{ $ec.karpenter.irsa.role.externalName | quote }}
     {{- end }}
+    {{- if (($ec.karpenter.irsa.role | default dict).forProvider | default dict) }}
+    forProvider: {{ $ec.karpenter.irsa.role.forProvider | toJson }}
+    {{- end }}
   policy:
     nameOverride: {{ printf "%s-karpenter" $ec.cluster.name | quote }}
     {{- if (($ec.karpenter.irsa.policy | default dict).externalName | default "") }}
     externalName: {{ $ec.karpenter.irsa.policy.externalName | quote }}
+    {{- end }}
+    {{- if (($ec.karpenter.irsa.policy | default dict).forProvider | default dict) }}
+    forProvider: {{ $ec.karpenter.irsa.policy.forProvider | toJson }}
     {{- end }}
     document: |
       {
@@ -257,10 +267,24 @@ spec:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
   permissionsBoundary: {{ $ec.iam.permissionsBoundary | quote }}
+  {{- $ebsCsiIrsaRole := $ec.addons.ebsCsi.irsa.role | default dict }}
+  {{- $ebsCsiIrsaPolicy := $ec.addons.ebsCsi.irsa.policy | default dict }}
   role:
     nameOverride: {{ printf "%s-ebs-csi" $ec.cluster.name | quote }}
+    {{- if $ebsCsiIrsaRole.externalName }}
+    externalName: {{ $ebsCsiIrsaRole.externalName | quote }}
+    {{- end }}
+    {{- if $ebsCsiIrsaRole.forProvider }}
+    forProvider: {{ $ebsCsiIrsaRole.forProvider | toJson }}
+    {{- end }}
   policy:
     nameOverride: {{ printf "%s-ebs-csi" $ec.cluster.name | quote }}
+    {{- if $ebsCsiIrsaPolicy.externalName }}
+    externalName: {{ $ebsCsiIrsaPolicy.externalName | quote }}
+    {{- end }}
+    {{- if $ebsCsiIrsaPolicy.forProvider }}
+    forProvider: {{ $ebsCsiIrsaPolicy.forProvider | toJson }}
+    {{- end }}
     document: |
       {
         "Version": "2012-10-17",

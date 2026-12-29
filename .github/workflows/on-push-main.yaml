@@ -38,7 +38,9 @@ jobs:
           { "example": "examples/eksclusters/coredns-on-karpenter.yaml", "observed_resources": "examples/test/mocks/observed-resources/standard/steps/3" },
           { "example": "examples/eksclusters/standard.yaml", "observed_resources": "examples/test/mocks/observed-resources/standard/steps/1" },
           { "example": "examples/eksclusters/standard.yaml", "observed_resources": "examples/test/mocks/observed-resources/standard/steps/2" },
-          { "example": "examples/eksclusters/standard.yaml", "observed_resources": "examples/test/mocks/observed-resources/standard/steps/3" }
+          { "example": "examples/eksclusters/standard.yaml", "observed_resources": "examples/test/mocks/observed-resources/standard/steps/3" },
+          { "example": "examples/eksclusters/import-observe.yaml" },
+          { "example": "examples/eksclusters/import-observe.yaml", "observed_resources": "examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1" }
         ]
       api_path: apis/eksclusters
       error_on_missing_schemas: true

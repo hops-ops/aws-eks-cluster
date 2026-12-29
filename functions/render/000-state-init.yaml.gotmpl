@@ -43,6 +43,12 @@
   {{- $defaultStorageClassEnabled = $defaultStorageClass.enabled }}
 {{- end }}
 
+{{- $clusterAuth := $spec.clusterAuth | default dict }}
+{{- $clusterAuthEnabled := true }}
+{{- if hasKey $clusterAuth "enabled" }}
+  {{- $clusterAuthEnabled = $clusterAuth.enabled }}
+{{- end }}
+
 {{- $oidcEnabled := true }}
 {{- if hasKey $oidc "enabled" }}
   {{- $oidcEnabled = $oidc.enabled }}
@@ -129,6 +135,8 @@
     "enabled" $enabled
     "version" ($raw.version | default "")
     "configurationValues" ($raw.configurationValues | default ($defaults.configurationValues | default ""))
+    "forProvider" ($raw.forProvider | default dict)
+    "irsa" ($raw.irsa | default dict)
   ) }}
 {{- end }}
 
@@ -162,16 +170,34 @@
   "encryptionEnabled" $encryptionEnabled
   "managementPolicies" ($spec.managementPolicies | default (list "*"))
   "externalName" ($spec.externalName | default "")
+  "forProvider" ($spec.forProvider | default dict)
+  "clusterAuth" (dict "enabled" $clusterAuthEnabled)
   "adminRoleArn" ($spec.adminRoleArn | default "")
   "accessEntries" ($spec.accessEntries | default list)
-  "kms" (dict "externalName" ($kms.externalName | default ""))
+  "kms" (dict
+    "externalName" ($kms.externalName | default "")
+    "forProvider" ($kms.forProvider | default dict)
+    "alias" (dict "externalName" (($kms.alias | default dict).externalName | default ""))
+  )
   "iam" (dict
-    "controlPlaneRole" (dict "externalName" (($iam.controlPlaneRole | default dict).externalName | default ""))
-    "nodeRole" (dict "externalName" (($iam.nodeRole | default dict).externalName | default ""))
+    "controlPlaneRole" (dict
+      "externalName" (($iam.controlPlaneRole | default dict).externalName | default "")
+      "forProvider" (($iam.controlPlaneRole | default dict).forProvider | default dict)
+    )
+    "nodeRole" (dict
+      "externalName" (($iam.nodeRole | default dict).externalName | default "")
+      "forProvider" (($iam.nodeRole | default dict).forProvider | default dict)
+      "accessEntry" (dict "forProvider" ((($iam.nodeRole | default dict).accessEntry | default dict).forProvider | default dict))
+    )
+    "nodeCniIpv6Policy" (dict
+      "externalName" (($iam.nodeCniIpv6Policy | default dict).externalName | default "")
+      "forProvider" (($iam.nodeCniIpv6Policy | default dict).forProvider | default dict)
+    )
   )
   "oidc" (dict
     "enabled" $oidcEnabled
     "externalName" ($oidc.externalName | default "")
+    "forProvider" ($oidc.forProvider | default dict)
   )
   "fargate" (dict
     "enabled" $fargateEnabled
@@ -179,7 +205,11 @@
     "subnetIds" $fargateSubnetIds
     "resourceName" $fargateResourceName
     "selectors" $fargateSelectors
-    "podExecutionRole" (dict "externalName" (($fargate.podExecutionRole | default dict).externalName | default ""))
+    "forProvider" ($fargate.forProvider | default dict)
+    "podExecutionRole" (dict
+      "externalName" (($fargate.podExecutionRole | default dict).externalName | default "")
+      "forProvider" (($fargate.podExecutionRole | default dict).forProvider | default dict)
+    )
   )
   "karpenter" (dict
     "enabled" $karpenterEnabled
@@ -194,6 +224,8 @@
       "enabled" $karpenterQueueEnabled
       "name" ($karpenterQueue.name | default $spec.clusterName)
       "externalName" ($karpenterQueue.externalName | default "")
+      "forProvider" ($karpenterQueue.forProvider | default dict)
+      "rules" ($karpenterQueue.rules | default dict)
     )
     "nodeClasses" (dict
       "default" (merge (dict

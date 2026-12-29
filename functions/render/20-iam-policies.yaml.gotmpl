@@ -13,6 +13,9 @@ metadata:
   labels: {{ $ec.labels | toJson }}
   annotations:
     {{ setResourceNameAnnotation "iam-policy-node-cni-ipv6" }}
+    {{- if $ec.iam.nodeCniIpv6Policy.externalName }}
+    crossplane.io/external-name: {{ $ec.iam.nodeCniIpv6Policy.externalName | toJson }}
+    {{- end }}
 spec:
   managementPolicies: {{ $ec.managementPolicies | toJson }}
   forProvider:
@@ -39,6 +42,10 @@ spec:
         ]
       }
     tags: {{ merge (dict "Name" (printf "%s-node-cni-ipv6" $ec.cluster.name)) $ec.tags | toJson }}
+    {{- /* iam.nodeCniIpv6Policy.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.iam.nodeCniIpv6Policy.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}

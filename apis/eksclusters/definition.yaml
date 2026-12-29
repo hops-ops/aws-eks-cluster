@@ -40,6 +40,37 @@ spec:
               externalName:
                 type: string
                 description: Existing EKS cluster name to import.
+              forProvider:
+                type: object
+                description: |
+                  Overrides for the EKS Cluster's forProvider. Each key replaces
+                  the whole value the composition writes for that key, or adds one
+                  it does not write. tags is the complete tag map ({} for none):
+                  it replaces the Name and hops.ops.com.ai tags and spec.tags on
+                  this resource. For an import this is where the live
+                  accessConfig, encryptionConfig or vpcConfig is stated when it is
+                  not what the composition writes; a stated block is the whole
+                  block.
+                x-kubernetes-preserve-unknown-fields: true
+                properties:
+                  tags:
+                    type: object
+                    additionalProperties:
+                      type: string
+              clusterAuth:
+                type: object
+                description: |
+                  ClusterAuth reads a token for the cluster and writes a kubeconfig
+                  Secret named after the cluster into this namespace. It ignores
+                  managementPolicies: it is written even when they are ["Observe"].
+                properties:
+                  enabled:
+                    type: boolean
+                    description: |
+                      Render the ClusterAuth. Set to false for an Observe-only import:
+                      no kubeconfig Secret is written, and nothing that needs one
+                      (ProviderConfigs, Karpenter, default StorageClass) is rendered.
+                    default: true
               clusterName:
                 type: string
                 description: EKS cluster name.
@@ -131,6 +162,27 @@ spec:
                   externalName:
                     type: string
                     description: Existing KMS key ID to import.
+                  forProvider:
+                    type: object
+                    description: |
+                      Overrides for the KMS Key's forProvider. Each key replaces the
+                      whole value the composition writes for that key, or adds one it
+                      does not write. tags is the complete tag map ({} for none): it
+                      replaces the Name and hops.ops.com.ai tags and spec.tags on this
+                      resource. description and deletionWindowInDays are stated here.
+                    x-kubernetes-preserve-unknown-fields: true
+                    properties:
+                      tags:
+                        type: object
+                        additionalProperties:
+                          type: string
+                  alias:
+                    type: object
+                    description: KMS alias for the secrets key.
+                    properties:
+                      externalName:
+                        type: string
+                        description: Name of an existing alias to import, with or without the "alias/" prefix. Defaults to <clusterName>-secrets.
               iam:
                 type: object
                 properties:
@@ -139,11 +191,75 @@ spec:
                     properties:
                       externalName:
                         type: string
+                        description: Existing IAM role name to import (not ARN).
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the control plane IAM Role's forProvider. Each key
+                          replaces the whole value the composition writes for that key, or
+                          adds one it does not write. tags is the complete tag map ({} for
+                          none): it replaces the Name and hops.ops.com.ai tags and
+                          spec.tags on this resource.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
                   nodeRole:
                     type: object
                     properties:
                       externalName:
                         type: string
+                        description: Existing IAM role name to import (not ARN).
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the node IAM Role's forProvider. Each key replaces
+                          the whole value the composition writes for that key, or adds one
+                          it does not write. tags is the complete tag map ({} for none):
+                          it replaces the Name and hops.ops.com.ai tags and spec.tags on
+                          this resource. path is also used wherever the role ARN is
+                          written.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
+                      accessEntry:
+                        type: object
+                        description: The node role's EKS access entry.
+                        properties:
+                          forProvider:
+                            type: object
+                            description: |
+                              Overrides for the node AccessEntry's forProvider. Each key
+                              replaces the whole value the composition writes for that key, or
+                              adds one it does not write. type is stated here.
+                            x-kubernetes-preserve-unknown-fields: true
+                  nodeCniIpv6Policy:
+                    type: object
+                    description: The <clusterName>-node-cni-ipv6 IAM policy attached to the node role of an ipv6 cluster.
+                    properties:
+                      externalName:
+                        type: string
+                        description: Existing IAM policy name to import (not ARN). For a policy with a path, also set forProvider.path.
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the node CNI IPv6 IAM Policy's forProvider. Each
+                          key replaces the whole value the composition writes for that
+                          key, or adds one it does not write. tags is the complete tag map
+                          ({} for none): it replaces the Name and hops.ops.com.ai tags and
+                          spec.tags on this resource. path is also used for the policy ARN
+                          in the attachment's external name.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
               oidc:
                 type: object
                 description: IAM OIDC provider settings for IRSA.
@@ -154,6 +270,21 @@ spec:
                   externalName:
                     type: string
                     description: Existing OIDC provider ARN to import.
+                  forProvider:
+                    type: object
+                    description: |
+                      Overrides for the IAM OIDC provider's forProvider. Each key
+                      replaces the whole value the composition writes for that key, or
+                      adds one it does not write. tags is the complete tag map ({} for
+                      none): it replaces the Name and hops.ops.com.ai tags and
+                      spec.tags on this resource. clientIdList and thumbprintList are
+                      stated here.
+                    x-kubernetes-preserve-unknown-fields: true
+                    properties:
+                      tags:
+                        type: object
+                        additionalProperties:
+                          type: string
               accessEntries:
                 type: array
                 description: Additional cluster access entries.
@@ -214,6 +345,35 @@ spec:
                     properties:
                       externalName:
                         type: string
+                        description: Existing IAM role name to import (not ARN).
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the Fargate pod execution IAM Role's forProvider.
+                          Each key replaces the whole value the composition writes for
+                          that key, or adds one it does not write. tags is the complete
+                          tag map ({} for none): it replaces the Name and hops.ops.com.ai
+                          tags and spec.tags on this resource.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
+                  forProvider:
+                    type: object
+                    description: |
+                      Overrides for the FargateProfile's forProvider. Each key
+                      replaces the whole value the composition writes for that key, or
+                      adds one it does not write. tags is the complete tag map ({} for
+                      none): it replaces the Name and hops.ops.com.ai tags and
+                      spec.tags on this resource.
+                    x-kubernetes-preserve-unknown-fields: true
+                    properties:
+                      tags:
+                        type: object
+                        additionalProperties:
+                          type: string
                   selectors:
                     type: array
                     description: Fargate selectors. Defaults to Karpenter plus CoreDNS only.
@@ -262,11 +422,41 @@ spec:
                         properties:
                           externalName:
                             type: string
+                            description: Existing IAM role name to import (not ARN).
+                          forProvider:
+                            type: object
+                            description: |
+                              Overrides for the IRSA IAM Role's forProvider. Each key replaces
+                              the whole value the composition writes for that key, or adds one
+                              it does not write. tags is the complete tag map ({} for none):
+                              it replaces the Name and hops.ops.com.ai tags and spec.tags on
+                              this resource.
+                            x-kubernetes-preserve-unknown-fields: true
+                            properties:
+                              tags:
+                                type: object
+                                additionalProperties:
+                                  type: string
                       policy:
                         type: object
                         properties:
                           externalName:
                             type: string
+                            description: Existing IAM policy name to import (not ARN). For a policy with a path, also set forProvider.path.
+                          forProvider:
+                            type: object
+                            description: |
+                              Overrides for the IRSA IAM Policy's forProvider. Each key
+                              replaces the whole value the composition writes for that key, or
+                              adds one it does not write. tags is the complete tag map ({} for
+                              none): it replaces the Name and hops.ops.com.ai tags and
+                              spec.tags on this resource. policy is the policy document.
+                            x-kubernetes-preserve-unknown-fields: true
+                            properties:
+                              tags:
+                                type: object
+                                additionalProperties:
+                                  type: string
                   interruptionQueue:
                     type: object
                     properties:
@@ -277,6 +467,44 @@ spec:
                         type: string
                       externalName:
                         type: string
+                        description: URL of an existing SQS queue to import. Its queue policy is found by the same URL.
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the SQS Queue's forProvider. Each key replaces the
+                          whole value the composition writes for that key, or adds one it
+                          does not write. tags is the complete tag map ({} for none): it
+                          replaces the Name and hops.ops.com.ai tags and spec.tags on this
+                          resource.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
+                      rules:
+                        type: object
+                        description: |
+                          The EventBridge rules that feed the queue, by name:
+                          spot-interruption, rebalance, instance-state-change,
+                          scheduled-change.
+                        additionalProperties:
+                          type: object
+                          properties:
+                            forProvider:
+                              type: object
+                              description: |
+                                Overrides for the EventBridge Rule's forProvider. Each key
+                                replaces the whole value the composition writes for that key, or
+                                adds one it does not write. tags is the complete tag map ({} for
+                                none): it replaces the Name and hops.ops.com.ai tags and
+                                spec.tags on this resource.
+                              x-kubernetes-preserve-unknown-fields: true
+                              properties:
+                                tags:
+                                  type: object
+                                  additionalProperties:
+                                    type: string
                   nodeClasses:
                     type: object
                     properties:
@@ -381,19 +609,173 @@ spec:
                 properties:
                   vpcCni:
                     type: object
-                    properties: {enabled: {type: boolean, default: true}, version: {type: string}, configurationValues: {type: string}}
+                    properties:
+                      enabled:
+                        type: boolean
+                        default: true
+                      version:
+                        type: string
+                      configurationValues:
+                        type: string
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the vpcCni Addon's forProvider. Each key replaces
+                          the whole value the composition writes for that key, or adds one
+                          it does not write. tags is the complete tag map ({} for none):
+                          it replaces the Name and hops.ops.com.ai tags and spec.tags on
+                          this resource. resolveConflictsOnCreate and
+                          resolveConflictsOnUpdate are stated here.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
                   coredns:
                     type: object
-                    properties: {enabled: {type: boolean, default: true}, version: {type: string}, configurationValues: {type: string}}
+                    properties:
+                      enabled:
+                        type: boolean
+                        default: true
+                      version:
+                        type: string
+                      configurationValues:
+                        type: string
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the coredns Addon's forProvider. Each key replaces
+                          the whole value the composition writes for that key, or adds one
+                          it does not write. tags is the complete tag map ({} for none):
+                          it replaces the Name and hops.ops.com.ai tags and spec.tags on
+                          this resource. resolveConflictsOnCreate and
+                          resolveConflictsOnUpdate are stated here.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
                   kubeProxy:
                     type: object
-                    properties: {enabled: {type: boolean, default: true}, version: {type: string}, configurationValues: {type: string}}
+                    properties:
+                      enabled:
+                        type: boolean
+                        default: true
+                      version:
+                        type: string
+                      configurationValues:
+                        type: string
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the kubeProxy Addon's forProvider. Each key
+                          replaces the whole value the composition writes for that key, or
+                          adds one it does not write. tags is the complete tag map ({} for
+                          none): it replaces the Name and hops.ops.com.ai tags and
+                          spec.tags on this resource. resolveConflictsOnCreate and
+                          resolveConflictsOnUpdate are stated here.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
                   podIdentityAgent:
                     type: object
-                    properties: {enabled: {type: boolean, default: true}, version: {type: string}, configurationValues: {type: string}}
+                    properties:
+                      enabled:
+                        type: boolean
+                        default: true
+                      version:
+                        type: string
+                      configurationValues:
+                        type: string
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the podIdentityAgent Addon's forProvider. Each key
+                          replaces the whole value the composition writes for that key, or
+                          adds one it does not write. tags is the complete tag map ({} for
+                          none): it replaces the Name and hops.ops.com.ai tags and
+                          spec.tags on this resource. resolveConflictsOnCreate and
+                          resolveConflictsOnUpdate are stated here.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
                   ebsCsi:
                     type: object
-                    properties: {enabled: {type: boolean, default: true}, version: {type: string}, configurationValues: {type: string}}
+                    properties:
+                      enabled:
+                        type: boolean
+                        default: true
+                      version:
+                        type: string
+                      configurationValues:
+                        type: string
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the ebsCsi Addon's forProvider. Each key replaces
+                          the whole value the composition writes for that key, or adds one
+                          it does not write. tags is the complete tag map ({} for none):
+                          it replaces the Name and hops.ops.com.ai tags and spec.tags on
+                          this resource. resolveConflictsOnCreate and
+                          resolveConflictsOnUpdate are stated here.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
+                      irsa:
+                        type: object
+                        description: The IRSA role and policy of the EBS CSI controller.
+                        properties:
+                          role:
+                            type: object
+                            properties:
+                              externalName:
+                                type: string
+                                description: Existing IAM role name to import (not ARN).
+                              forProvider:
+                                type: object
+                                description: |
+                                  Overrides for the IRSA IAM Role's forProvider. Each key replaces
+                                  the whole value the composition writes for that key, or adds one
+                                  it does not write. tags is the complete tag map ({} for none):
+                                  it replaces the Name and hops.ops.com.ai tags and spec.tags on
+                                  this resource.
+                                x-kubernetes-preserve-unknown-fields: true
+                                properties:
+                                  tags:
+                                    type: object
+                                    additionalProperties:
+                                      type: string
+                          policy:
+                            type: object
+                            properties:
+                              externalName:
+                                type: string
+                                description: Existing IAM policy name to import (not ARN). For a policy with a path, also set forProvider.path.
+                              forProvider:
+                                type: object
+                                description: |
+                                  Overrides for the IRSA IAM Policy's forProvider. Each key
+                                  replaces the whole value the composition writes for that key, or
+                                  adds one it does not write. tags is the complete tag map ({} for
+                                  none): it replaces the Name and hops.ops.com.ai tags and
+                                  spec.tags on this resource. policy is the policy document.
+                                x-kubernetes-preserve-unknown-fields: true
+                                properties:
+                                  tags:
+                                    type: object
+                                    additionalProperties:
+                                      type: string
               storage:
                 type: object
                 properties:

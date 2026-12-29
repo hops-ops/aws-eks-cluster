@@ -1,0 +1,127 @@
+# Observe an existing standard EKS cluster without changing it.
+#
+# - managementPolicies ["Observe"]: nothing is created, updated or deleted.
+# - externalName fields are the names AWS knows the resources by. Role policy
+#   attachments need none: the composition writes <role name>/<policy ARN>.
+# - forProvider states what a resource looks like today wherever that is not
+#   what the composition would write. Each key replaces the composition's
+#   whole value for that key; tags is the whole tag map of that one resource
+#   and replaces Name, hops.ops.com.ai/* and spec.tags.
+# - clusterAuth.enabled false: no kubeconfig Secret is written for a cluster
+#   that is only being observed.
+# - What the cluster does not have is switched off: Fargate, Karpenter, the
+#   default StorageClass, and any add-on it lacks.
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: EKSCluster
+metadata:
+  name: legacy
+  namespace: example-env
+spec:
+  managementPolicies: ["Observe"]
+  clusterName: legacy
+  region: us-east-2
+  accountId: "123456789012"
+  version: "1.33"
+  ipFamily: ipv4
+  subnetIds:
+  - subnet-0000000000000000a
+  - subnet-0000000000000000b
+  providerConfigRef:
+    name: workloads
+    kind: ProviderConfig
+  privateAccess: true
+  publicAccess: true
+  encryptionEnabled: true
+
+  clusterAuth:
+    enabled: false
+
+  # The EKS cluster
+  externalName: legacy
+  forProvider:
+    accessConfig:
+      authenticationMode: API_AND_CONFIG_MAP
+      bootstrapClusterCreatorAdminPermissions: false
+    tags:
+      "aws:cloudformation:stack-name": eksctl-legacy-cluster
+      Team: platform
+
+  iam:
+    controlPlaneRole:
+      externalName: eksctl-legacy-cluster-ServiceRole-1A2B3C4D5E6F
+      forProvider:
+        tags:
+          "aws:cloudformation:stack-name": eksctl-legacy-cluster
+    nodeRole:
+      externalName: legacy-nodes
+      forProvider:
+        path: /eks/
+        tags: {}
+      accessEntry:
+        forProvider:
+          type: EC2_LINUX
+
+  kms:
+    externalName: 12345678-1234-1234-1234-123456789012
+    forProvider:
+      description: "legacy: Kubernetes secrets"
+      deletionWindowInDays: 30
+      tags:
+        Team: platform
+    alias:
+      externalName: alias/eks/legacy
+
+  oidc:
+    enabled: true
+    externalName: arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-2.amazonaws.com/id/ABCDEF1234567890
+    forProvider:
+      thumbprintList:
+      - 06b25927c42a721631c1efd9431e648fa62e1e39
+      tags: {}
+
+  addons:
+    vpcCni:
+      enabled: true
+      version: v1.20.4-eksbuild.1
+      forProvider:
+        resolveConflictsOnCreate: NONE
+        resolveConflictsOnUpdate: PRESERVE
+        tags: {}
+    coredns:
+      enabled: true
+      version: v1.12.4-eksbuild.1
+      configurationValues: '{"replicaCount":3}'
+      forProvider:
+        tags: {}
+    kubeProxy:
+      enabled: true
+      version: v1.33.5-eksbuild.2
+      forProvider:
+        tags: {}
+    podIdentityAgent:
+      enabled: false
+    ebsCsi:
+      enabled: true
+      version: v1.53.0-eksbuild.1
+      forProvider:
+        tags:
+          Team: platform
+      irsa:
+        role:
+          externalName: eksctl-legacy-addon-aws-ebs-csi-driver-Role1-1A2B3C4D5E6F
+          forProvider:
+            tags:
+              "aws:cloudformation:stack-name": eksctl-legacy-addon-aws-ebs-csi-driver
+        policy:
+          externalName: LegacyEbsCsiDriver
+          forProvider:
+            path: /eks/
+            tags: {}
+
+  fargate:
+    enabled: false
+  karpenter:
+    enabled: false
+  storage:
+    defaultClass:
+      enabled: false

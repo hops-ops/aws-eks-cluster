@@ -23,6 +23,10 @@ spec:
     name: {{ $ec.karpenter.queueName }}
     region: {{ $ec.cluster.region }}
     tags: {{ merge (dict "Name" $ec.karpenter.queueName) $ec.tags | toJson }}
+    {{- /* karpenter.interruptionQueue.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.karpenter.interruptionQueue.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
@@ -36,6 +40,10 @@ metadata:
   labels: {{ $ec.labels | toJson }}
   annotations:
     {{ setResourceNameAnnotation "karpenter-queue-policy" }}
+    {{- /* A queue policy is identified by its queue's URL, as the queue is. */}}
+    {{- if $ec.karpenter.interruptionQueue.externalName }}
+    crossplane.io/external-name: {{ $ec.karpenter.interruptionQueue.externalName | toJson }}
+    {{- end }}
 spec:
   managementPolicies: {{ $ec.managementPolicies | toJson }}
   forProvider:
@@ -104,6 +112,10 @@ spec:
     eventPattern: {{ $event.pattern | quote }}
     region: {{ $ec.cluster.region }}
     tags: {{ merge (dict "Name" (printf "%s-karpenter-%s" $ec.cluster.name $event.name)) $ec.tags | toJson }}
+    {{- /* karpenter.interruptionQueue.rules.<name>.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := ((get $ec.karpenter.interruptionQueue.rules $event.name | default dict).forProvider | default dict) }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}

@@ -35,6 +35,10 @@ spec:
     subnetIds: {{ $ec.cluster.subnetIds | toJson }}
     {{- end }}
     tags: {{ merge (dict "Name" (printf "%s-%s" $ec.cluster.name $ec.fargate.profileName)) $ec.tags | toJson }}
+    {{- /* fargate.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.fargate.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}

@@ -46,6 +46,10 @@ spec:
     resolveConflictsOnCreate: OVERWRITE
     resolveConflictsOnUpdate: OVERWRITE
     tags: {{ merge (dict "Name" (printf "%s-%s" $ec.cluster.name $addon.resource)) $ec.tags | toJson }}
+    {{- /* addons.<key>.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $cfg.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
