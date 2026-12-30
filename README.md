@@ -195,7 +195,8 @@ wherever its ARN appears.
 **`forProvider`.** Each tagged resource takes a `forProvider` next to its
 external name: the cluster (`spec.forProvider`), `iam.controlPlaneRole`,
 `iam.nodeRole`, `iam.nodeCniIpv6Policy`, `fargate.podExecutionRole`, `fargate`
-(the profile), `kms`, `oidc`, `addons.<name>`, `karpenter.interruptionQueue`,
+(the profile), `kms`, `oidc`, `addons.<name>`, `addons.additional[]`,
+`karpenter.interruptionQueue`,
 `karpenter.interruptionQueue.rules.<name>`, and the nested IRSA
 `karpenter.irsa.{role,policy}` and `addons.ebsCsi.irsa.{role,policy}`. The node
 access entry has `iam.nodeRole.accessEntry.forProvider`, every other one
@@ -211,9 +212,11 @@ write. Leave it out to keep the composition's values.
 | KMS key description, deletion window | `kms.forProvider.description`, `kms.forProvider.deletionWindowInDays` |
 | OIDC client IDs, thumbprints | `oidc.forProvider.clientIdList`, `oidc.forProvider.thumbprintList`; no IAM OIDC provider: `oidc.enabled: false` |
 | Role trust policy, path | `<role>.forProvider.assumeRolePolicy`, `.path` |
-| Node access entry type | `iam.nodeRole.accessEntry.forProvider.type` |
+| Node access entry type | `iam.nodeRole.accessEntry.forProvider.type`; the node role has no access entry: `iam.nodeRole.accessEntry.enabled: false` |
+| No node role of the cluster's own | `iam.nodeRole.enabled: false`: no Role, policy attachments, IPv6 CNI Policy or access entry. Needs `karpenter.enabled: false` |
 | An access entry's tags | `iam.nodeRole.accessEntry.forProvider.tags`, `accessEntries[].forProvider.tags`. The composition writes none and `spec.tags` does not reach them: tags left out are removed once the entry is managed |
 | Add-on conflict resolution | `addons.<name>.forProvider.resolveConflictsOnCreate`, `.resolveConflictsOnUpdate`; an add-on the cluster lacks: `addons.<name>.enabled: false` |
+| An add-on without a field of its own | an entry of `addons.additional`: `name` as EKS knows it, `version`, `configurationValues`, `forProvider`. Its IAM role is not made here: `forProvider.serviceAccountRoleArn` or `forProvider.podIdentityAssociation` |
 | EBS CSI and Karpenter IRSA policy documents | `addons.ebsCsi.irsa.policy.forProvider.policy`, `karpenter.irsa.policy.forProvider.policy` |
 
 **ClusterAuth.** `ClusterAuth` ignores `managementPolicies`: it writes a
@@ -223,12 +226,27 @@ because a managed cluster switched to `["Observe"]` still needs its
 kubeconfig. Unlike `useExistingProviderConfigs`, it does not hand Karpenter and
 storage to existing ProviderConfigs: nothing in the cluster is rendered.
 
-See `examples/eksclusters/import-observe.yaml` and
-`examples/eksclusters/import-observe-access-entries.yaml`. The nested IRSA fields need an
+**What `hops scan` writes.** None of these fields is written for a cluster that
+does not need it.
+
+- A cluster without an access entry for a node role. That is every cluster whose
+  authentication mode is `CONFIG_MAP`, where EKS refuses access entries, and
+  some in `API_AND_CONFIG_MAP`. When the role of one of its node groups has every
+  policy this composition attaches: that role as `iam.nodeRole`, with
+  `accessEntry.enabled: false`. Otherwise `iam.nodeRole.enabled: false`, and the
+  node group's `EKSNodeGroup` imports its role. The mode itself is stated in
+  `forProvider.accessConfig`.
+- Every add-on other than vpc-cni, coredns, kube-proxy, eks-pod-identity-agent
+  and aws-ebs-csi-driver: an entry of `addons.additional`, by name, with its
+  version, tags and, when it has them, configuration values and roles.
+
+See `examples/eksclusters/import-observe.yaml`,
+`examples/eksclusters/import-observe-access-entries.yaml`,
+`examples/eksclusters/import-observe-config-map.yaml` and
+`examples/eksclusters/import-observe-addons.yaml`. The nested IRSA fields need an
 `aws-irsa` release that has `role.forProvider` and `policy.forProvider`.
 
-**Not importable yet.** An encryption key with no alias; a cluster without the
-node access entry; an add-on this package does not know; the EBS CSI add-on
+**Not importable yet.** An encryption key with no alias; the EBS CSI add-on
 without an IRSA role; ARNs outside the `aws` partition.
 
 ## Reuse in-cluster provider configs
@@ -262,7 +280,10 @@ credentials for remote management.
 | `karpenter.interruptionQueue.enabled` | `true` |
 | `karpenter.nodeClasses.default.name` | `hops-default` |
 | `karpenter.nodePools.default.name` | `hops-apps` |
+| `iam.nodeRole.enabled` | `true` |
+| `iam.nodeRole.accessEntry.enabled` | `true` |
 | `addons.*.enabled` | `true` |
+| `addons.additional` | `[]` |
 | `addons.coredns.configurationValues` | `{"computeType":"Fargate"}` |
 | `storage.defaultClass.enabled` | `true` |
 

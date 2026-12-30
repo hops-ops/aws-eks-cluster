@@ -43,6 +43,7 @@ spec:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
 
+{{ if $ec.iam.nodeRole.enabled }}
 ---
 apiVersion: iam.aws.m.upbound.io/v1beta1
 kind: Role
@@ -81,6 +82,7 @@ spec:
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
+{{ end }}
 
 {{ if $ec.fargate.enabled }}
 ---

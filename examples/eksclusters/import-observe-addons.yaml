@@ -1,0 +1,65 @@
+# Observe a cluster with EKS add-ons beyond the five EKSCluster has a field
+# for. addons.additional names each one as EKS does and takes what the five
+# take: version, configurationValues and forProvider.
+#
+# The composition makes no IAM role for these. An add-on that has one states
+# it in forProvider: serviceAccountRoleArn (IRSA), or podIdentityAssociation.
+#
+# See import-observe.yaml for what else an import states.
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: EKSCluster
+metadata:
+  name: legacy
+  namespace: example-env
+spec:
+  managementPolicies: ["Observe"]
+  externalName: legacy
+  clusterName: legacy
+  region: us-east-2
+  accountId: "123456789012"
+  version: "1.33"
+  ipFamily: ipv4
+  subnetIds:
+    - subnet-0000000000000000a
+    - subnet-0000000000000000b
+  encryptionEnabled: false
+  clusterAuth:
+    enabled: false
+  oidc:
+    enabled: false
+  fargate:
+    enabled: false
+  karpenter:
+    enabled: false
+  storage:
+    defaultClass:
+      enabled: false
+  addons:
+    vpcCni:
+      enabled: false
+    coredns:
+      enabled: false
+    kubeProxy:
+      enabled: false
+    podIdentityAgent:
+      enabled: false
+    ebsCsi:
+      enabled: false
+    additional:
+      - name: amazon-cloudwatch-observability
+        version: v4.1.0-eksbuild.1
+        configurationValues: '{"containerLogs":{"enabled":false}}'
+        forProvider:
+          podIdentityAssociation:
+            - roleArn: arn:aws:iam::123456789012:role/cloudwatch-agent
+              serviceAccount: cloudwatch-agent
+          tags:
+            Team: platform
+      - name: aws-mountpoint-s3-csi-driver
+        version: v2.0.0-eksbuild.1
+        forProvider:
+          serviceAccountRoleArn: arn:aws:iam::123456789012:role/s3-csi
+          tags: {}
+      # A marketplace add-on: its name is not a Kubernetes name.
+      - name: kubecost_kubecost
+        version: v2.8.0-eksbuild.1

@@ -157,6 +157,16 @@ _exact_tags = lambda apiVersion: str, kind: str, name: str, tags: {str:str} -> a
 
 _no_external_name = {"(contains(keys(@), 'crossplane.io/external-name'))" = False}
 
+# How many resources of each kind the XR composes: what is absent shows here.
+_composed = lambda counts: {str:int} -> any {
+    {
+        apiVersion = _hops
+        kind = "EKSCluster"
+        metadata.name = "legacy"
+        spec.crossplane = {"(length(resourceRefs[?kind == '${kind}']))" = count for kind, count in counts}
+    }
+}
+
 _cp = "eksctl-legacy-cluster-ServiceRole-1A2B3C"
 _node = "legacy-nodes"
 _fargate = "legacy-fargate-pods"
@@ -588,6 +598,150 @@ _items = [
                 "(sort(keys(@)))" = ["clusterName", "kubernetesGroups", "principalArn", "region", "type"]
                 principalArn = "arn:aws:iam::123456789012:role/Plain"
                 type = "STANDARD"
+            }
+        }
+    ])
+
+    # A cluster from before access entries (authentication mode CONFIG_MAP)
+    # without a node role of its own: its node groups bring theirs. Neither
+    # the role, nor what is attached to it, nor its access entry is rendered.
+    _test("import-without-node-role", {
+        managementPolicies = ["Observe"]
+        forProvider.accessConfig = {
+            authenticationMode = "CONFIG_MAP"
+            bootstrapClusterCreatorAdminPermissions = True
+        }
+        iam.nodeRole.enabled = False
+        fargate.enabled = False
+        karpenter.enabled = False
+    }, [_cp_role, _key, _cluster], [
+        {
+            apiVersion = _eks
+            kind = "Cluster"
+            metadata.name = "legacy"
+            spec.forProvider.accessConfig.authenticationMode = "CONFIG_MAP"
+        }
+        _attachment("cp-cluster", "legacy-controlplane/${_aws_managed}/AmazonEKSClusterPolicy")
+        _composed({Role = 1, RolePolicyAttachment = 1, Policy = 0, AccessEntry = 0, Cluster = 1})
+    ])
+    # Nor the IPv6 CNI policy, which only that role uses.
+    _test("import-without-node-role-ipv6", {
+        managementPolicies = ["Observe"]
+        ipFamily = "ipv6"
+        iam.nodeRole.enabled = False
+        fargate.enabled = False
+        karpenter.enabled = False
+    }, [_cp_role, _key, _cluster], [
+        _composed({Role = 1, RolePolicyAttachment = 1, Policy = 0, AccessEntry = 0})
+    ])
+
+    # The same cluster with a node role: the role and its attachments are
+    # imported and only the access entry is left out. The entries stated in
+    # accessEntries stay.
+    _test("import-without-node-access-entry", {
+        managementPolicies = ["Observe"]
+        iam.nodeRole = {externalName = _node, accessEntry.enabled = False}
+        accessEntries = [{principalArn = "arn:aws:iam::123456789012:role/Admins"}]
+        fargate.enabled = False
+        karpenter.enabled = False
+    }, _all_observed, [
+        {
+            apiVersion = _iam
+            kind = "Role"
+            metadata = {name = "legacy-node", annotations = {"crossplane.io/external-name" = _node}}
+        }
+        _attachment("node-worker", "${_node}/${_aws_managed}/AmazonEKSWorkerNodePolicy")
+        {
+            apiVersion = _eks
+            kind = "AccessEntry"
+            metadata.name = "legacy-custom-0"
+        }
+        _composed({Role = 2, RolePolicyAttachment = 4, AccessEntry = 1})
+    ])
+
+    # Without the node role there is no access entry for it, whatever
+    # accessEntry says; and true, said out loud, is the default.
+    _test("no-node-access-entry-without-node-role", {
+        iam.nodeRole = {enabled = False, accessEntry.enabled = True}
+        fargate.enabled = False
+        karpenter.enabled = False
+    }, [_cp_role, _key, _cluster], [
+        _composed({Role = 1, AccessEntry = 0})
+    ])
+    _test("node-role-enabled-true-is-the-default", {
+        iam.nodeRole = {enabled = True, accessEntry.enabled = True}
+    }, _all_observed, [
+        _composed({Role = 3, RolePolicyAttachment = 5, AccessEntry = 1})
+    ])
+
+    # Add-ons without a field of their own, by their name in EKS. forProvider
+    # does for them what it does for the five; a name Kubernetes would refuse
+    # is only changed in the name of the managed resource.
+    _test("import-additional-addons", {
+        managementPolicies = ["Observe"]
+        addons.additional = [
+            {
+                name = "amazon-cloudwatch-observability"
+                version = "v4.1.0-eksbuild.1"
+                configurationValues = """{"containerLogs":{"enabled":false}}"""
+                forProvider = {
+                    tags = _odd_tags
+                    resolveConflictsOnCreate = "NONE"
+                    podIdentityAssociation = [{roleArn = "arn:aws:iam::123456789012:role/agent", serviceAccount = "cloudwatch-agent"}]
+                }
+            }
+            {name = "stormforge_optimize-Live"}
+        ]
+    }, _all_observed, [
+        _exact_tags(_eks, "Addon", "legacy-amazon-cloudwatch-observability", _odd_tags)
+        {
+            apiVersion = _eks
+            kind = "Addon"
+            metadata.name = "legacy-amazon-cloudwatch-observability"
+            spec = {
+                managementPolicies = ["Observe"]
+                forProvider = {
+                    addonName = "amazon-cloudwatch-observability"
+                    addonVersion = "v4.1.0-eksbuild.1"
+                    clusterName = "legacy"
+                    configurationValues = """{"containerLogs":{"enabled":false}}"""
+                    region = "us-east-1"
+                    resolveConflictsOnCreate = "NONE"
+                    resolveConflictsOnUpdate = "OVERWRITE"
+                    podIdentityAssociation = [{roleArn = "arn:aws:iam::123456789012:role/agent", serviceAccount = "cloudwatch-agent"}]
+                }
+            }
+        }
+        # Nothing but its name: what the composition writes for any add-on.
+        _exact_tags(_eks, "Addon", "legacy-stormforge-optimize-live", _stamped("legacy-stormforge-optimize-live"))
+        {
+            apiVersion = _eks
+            kind = "Addon"
+            metadata.name = "legacy-stormforge-optimize-live"
+            spec.forProvider = {
+                "(sort(keys(@)))" = ["addonName", "clusterName", "region", "resolveConflictsOnCreate", "resolveConflictsOnUpdate", "tags"]
+                addonName = "stormforge_optimize-Live"
+            }
+        }
+        _composed({Addon = 7})
+    ])
+
+    # Like the five, they wait for the cluster and are deleted before it.
+    _test("additional-addons-wait-for-the-cluster", {
+        addons.additional = [{name = "metrics-server"}]
+    }, [_cp_role, _node_role, _key], [
+        _composed({Addon = 0})
+    ])
+    _test("additional-addons-are-deleted-before-the-cluster", {
+        addons.additional = [{name = "metrics-server"}]
+    }, _all_observed + [_observed(_eks, "Addon", "legacy-metrics-server", "addon-metrics-server", {})], [
+        {
+            apiVersion = "protection.crossplane.io/v1beta1"
+            kind = "Usage"
+            metadata.name = "legacy-delete-addon-metrics-server-before-cluster"
+            spec = {
+                of.resourceRef.name = "legacy"
+                by.resourceRef.name = "legacy-metrics-server"
             }
         }
     ])

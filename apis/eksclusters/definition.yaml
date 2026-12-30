@@ -24,6 +24,8 @@ spec:
             x-kubernetes-validations:
             - rule: "!has(self.externalName) || self.externalName == '' || has(self.ipFamily)"
               message: ipFamily must be set explicitly when importing an existing EKS cluster.
+            - rule: "!has(self.iam) || !has(self.iam.nodeRole) || !has(self.iam.nodeRole.enabled) || self.iam.nodeRole.enabled || (has(self.karpenter) && has(self.karpenter.enabled) && !self.karpenter.enabled)"
+              message: iam.nodeRole.enabled false needs karpenter.enabled false; Karpenter nodes use the node role.
             required:
             - clusterName
             - region
@@ -209,6 +211,15 @@ spec:
                   nodeRole:
                     type: object
                     properties:
+                      enabled:
+                        type: boolean
+                        description: |
+                          Render the node IAM Role, its policy attachments, the IPv6 CNI
+                          Policy of an ipv6 cluster and its access entry. Defaults to
+                          true. Set to false for a cluster that has no node role of its
+                          own: its node groups bring theirs (EKSNodeGroup). Switching it
+                          off on a cluster that has them removes them. Needs
+                          karpenter.enabled false.
                       externalName:
                         type: string
                         description: Existing IAM role name to import (not ARN).
@@ -231,6 +242,14 @@ spec:
                         type: object
                         description: The node role's EKS access entry.
                         properties:
+                          enabled:
+                            type: boolean
+                            description: |
+                              Render the access entry. Defaults to true, and there is none
+                              without the node role. Set to false for a cluster that lets
+                              the role in through the aws-auth ConfigMap: one whose
+                              forProvider.accessConfig.authenticationMode is CONFIG_MAP
+                              cannot have access entries.
                           forProvider:
                             type: object
                             description: |
@@ -790,6 +809,50 @@ spec:
                                     type: object
                                     additionalProperties:
                                       type: string
+                  additional:
+                    type: array
+                    description: |
+                      Any other EKS add-on, by the name EKS knows it by
+                      (amazon-cloudwatch-observability, metrics-server). An add-on
+                      that needs AWS permissions is given a role in its forProvider:
+                      serviceAccountRoleArn, or podIdentityAssociation.
+                    maxItems: 50
+                    x-kubernetes-list-type: map
+                    x-kubernetes-list-map-keys:
+                    - name
+                    items:
+                      type: object
+                      required:
+                      - name
+                      properties:
+                        name:
+                          type: string
+                          description: Name of the add-on in EKS.
+                          minLength: 1
+                          maxLength: 63
+                          pattern: ^[a-zA-Z0-9]([a-zA-Z0-9_-]*[a-zA-Z0-9])?$
+                          x-kubernetes-validations:
+                          - rule: "!(self in ['vpc-cni', 'coredns', 'kube-proxy', 'eks-pod-identity-agent', 'aws-ebs-csi-driver'])"
+                            message: this add-on has its own field in addons (vpcCni, coredns, kubeProxy, podIdentityAgent, ebsCsi).
+                        version:
+                          type: string
+                        configurationValues:
+                          type: string
+                        forProvider:
+                          type: object
+                          description: |
+                            Overrides for this Addon's forProvider. Each key replaces the
+                            whole value the composition writes for that key, or adds one it
+                            does not write. tags is the complete tag map ({} for none): it
+                            replaces the Name and hops.ops.com.ai tags and spec.tags on
+                            this resource. resolveConflictsOnCreate and
+                            resolveConflictsOnUpdate are stated here.
+                          x-kubernetes-preserve-unknown-fields: true
+                          properties:
+                            tags:
+                              type: object
+                              additionalProperties:
+                                type: string
               storage:
                 type: object
                 properties:

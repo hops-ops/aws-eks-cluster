@@ -5,6 +5,7 @@
 {{- $readiness := $obs._readiness }}
 
 {{- if $ec.render.accessEntries }}
+{{- if $ec.iam.nodeRole.accessEntry.enabled }}
 ---
 apiVersion: eks.aws.m.upbound.io/v1beta1
 kind: AccessEntry
@@ -28,6 +29,7 @@ spec:
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
+{{- end }}
 
 {{- if $ec.render.defaultAdmin }}
 ---
@@ -269,7 +271,7 @@ spec:
 {{- end }}
 {{- end }}
 
-{{- if and $obs.nodeRole.ready (get $readiness "access-entry-node") }}
+{{- if and $ec.iam.nodeRole.accessEntry.enabled $obs.nodeRole.ready (get $readiness "access-entry-node") }}
 ---
 apiVersion: protection.crossplane.io/v1beta1
 kind: Usage
@@ -292,7 +294,7 @@ spec:
       name: {{ $ec.cluster.name }}-node-access
 {{- end }}
 
-{{- if and $obs.cluster.ready (get $readiness "access-entry-node") }}
+{{- if and $ec.iam.nodeRole.accessEntry.enabled $obs.cluster.ready (get $readiness "access-entry-node") }}
 ---
 apiVersion: protection.crossplane.io/v1beta1
 kind: Usage

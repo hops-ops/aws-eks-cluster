@@ -49,6 +49,18 @@
   {{- $clusterAuthEnabled = $clusterAuth.enabled }}
 {{- end }}
 
+{{- $nodeRole := $iam.nodeRole | default dict }}
+{{- $nodeRoleEnabled := true }}
+{{- if hasKey $nodeRole "enabled" }}
+  {{- $nodeRoleEnabled = $nodeRole.enabled }}
+{{- end }}
+{{- /* The access entry is the node role's: without the role there is none. */}}
+{{- $nodeAccessEntry := $nodeRole.accessEntry | default dict }}
+{{- $nodeAccessEntryEnabled := $nodeRoleEnabled }}
+{{- if and $nodeRoleEnabled (hasKey $nodeAccessEntry "enabled") }}
+  {{- $nodeAccessEntryEnabled = $nodeAccessEntry.enabled }}
+{{- end }}
+
 {{- $oidcEnabled := true }}
 {{- if hasKey $oidc "enabled" }}
   {{- $oidcEnabled = $oidc.enabled }}
@@ -139,6 +151,7 @@
     "irsa" ($raw.irsa | default dict)
   ) }}
 {{- end }}
+{{- $additionalAddons := $addons.additional | default list }}
 
 {{- $effective := dict
   "name" $name
@@ -185,9 +198,13 @@
       "forProvider" (($iam.controlPlaneRole | default dict).forProvider | default dict)
     )
     "nodeRole" (dict
-      "externalName" (($iam.nodeRole | default dict).externalName | default "")
-      "forProvider" (($iam.nodeRole | default dict).forProvider | default dict)
-      "accessEntry" (dict "forProvider" ((($iam.nodeRole | default dict).accessEntry | default dict).forProvider | default dict))
+      "enabled" $nodeRoleEnabled
+      "externalName" ($nodeRole.externalName | default "")
+      "forProvider" ($nodeRole.forProvider | default dict)
+      "accessEntry" (dict
+        "enabled" $nodeAccessEntryEnabled
+        "forProvider" ($nodeAccessEntry.forProvider | default dict)
+      )
     )
     "nodeCniIpv6Policy" (dict
       "externalName" (($iam.nodeCniIpv6Policy | default dict).externalName | default "")
@@ -264,6 +281,7 @@
     )
   )
   "addons" $effectiveAddons
+  "additionalAddons" $additionalAddons
   "storage" (dict "defaultClass" (dict "enabled" $defaultStorageClassEnabled))
 }}
 

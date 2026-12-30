@@ -4,7 +4,7 @@
 {{- $ec := $state.ekscluster }}
 {{- $readiness := $state.observed._readiness }}
 
-{{- if eq $ec.cluster.ipFamily "ipv6" }}
+{{- if and $ec.iam.nodeRole.enabled (eq $ec.cluster.ipFamily "ipv6") }}
 ---
 apiVersion: iam.aws.m.upbound.io/v1beta1
 kind: Policy
