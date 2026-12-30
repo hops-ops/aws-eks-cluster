@@ -151,6 +151,11 @@
     "irsa" ($raw.irsa | default dict)
   ) }}
 {{- end }}
+{{- $ebsCsiIrsaEnabled := true }}
+{{- if hasKey $effectiveAddons.ebsCsi.irsa "enabled" }}
+  {{- $ebsCsiIrsaEnabled = $effectiveAddons.ebsCsi.irsa.enabled }}
+{{- end }}
+{{- $effectiveAddons = set $effectiveAddons "ebsCsi" (set $effectiveAddons.ebsCsi "irsaEnabled" $ebsCsiIrsaEnabled) }}
 {{- $additionalAddons := $addons.additional | default list }}
 
 {{- $effective := dict

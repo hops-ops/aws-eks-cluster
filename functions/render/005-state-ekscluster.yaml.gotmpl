@@ -27,7 +27,7 @@
 {{- $clusterCredentialsReady := ternary $obs.cluster.ready $obs.clusterAuth.ready $eff.useExistingProviderConfigs }}
 {{- $renderOidc := and $eff.oidc.enabled (ne ($obs.cluster.oidcIssuer | default "") "") }}
 {{- $renderKarpenterIrsa := and $eff.karpenter.enabled (ne ($obs.oidcProvider.arn | default "") "") }}
-{{- $renderEbsCsiIrsa := and $eff.addons.ebsCsi.enabled (ne ($obs.oidcProvider.arn | default "") "") }}
+{{- $renderEbsCsiIrsa := and $eff.addons.ebsCsi.enabled $eff.addons.ebsCsi.irsaEnabled (ne ($obs.oidcProvider.arn | default "") "") }}
 {{- $renderFargate := and $eff.fargate.enabled (ne ($obs.fargateRole.arn | default "") "") (ne ($obs.cluster.endpoint | default "") "") }}
 {{- $renderAddons := ne ($obs.cluster.endpoint | default "") "" }}
 {{- $renderKarpenterNamespace := and $eff.karpenter.enabled $clusterCredentialsReady }}

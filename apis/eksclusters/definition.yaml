@@ -769,6 +769,17 @@ spec:
                         type: object
                         description: The IRSA role and policy of the EBS CSI controller.
                         properties:
+                          enabled:
+                            type: boolean
+                            description: |
+                              Render the IRSA: the role, a policy of its own and the
+                              attachment. Defaults to true, and the add-on then waits for
+                              the role, which needs oidc.enabled. Set to false for a driver
+                              that gets its AWS permissions another way, as from a role with
+                              the AWS managed policy AmazonEBSCSIDriverPolicy: state it in
+                              the add-on's forProvider (serviceAccountRoleArn or
+                              podIdentityAssociation). With neither, the driver has the
+                              node role's permissions.
                           role:
                             type: object
                             properties:

@@ -36,7 +36,8 @@ EXAMPLES := \
     examples/eksclusters/import-observe.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1 \
     examples/eksclusters/import-observe-access-entries.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1 \
     examples/eksclusters/import-observe-config-map.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1 \
-    examples/eksclusters/import-observe-addons.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1
+    examples/eksclusters/import-observe-addons.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1 \
+    examples/eksclusters/import-observe-ebs-csi.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1
 
 # Render all examples
 render\:all:

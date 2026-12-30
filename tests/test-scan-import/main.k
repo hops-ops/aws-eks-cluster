@@ -745,6 +745,93 @@ _items = [
             }
         }
     ])
+
+    # An EBS CSI driver whose role has the policy AWS manages, or that gets
+    # its permissions another way: no IRSA is rendered, no OIDC provider is
+    # needed, and the add-on does not wait for a role. What it has instead is
+    # stated in forProvider.
+    _test("import-ebs-csi-without-irsa", {
+        managementPolicies = ["Observe"]
+        oidc.enabled = False
+        fargate.enabled = False
+        karpenter.enabled = False
+        addons.ebsCsi = {
+            irsa.enabled = False
+            forProvider = {
+                serviceAccountRoleArn = "arn:aws:iam::123456789012:role/AmazonEKS_EBS_CSI_DriverRole"
+                tags = {}
+            }
+        }
+    }, [_cp_role, _node_role, _key, _cluster], [
+        _exact_tags(_eks, "Addon", "legacy-ebs-csi", {})
+        {
+            apiVersion = _eks
+            kind = "Addon"
+            metadata.name = "legacy-ebs-csi"
+            spec.forProvider.serviceAccountRoleArn = "arn:aws:iam::123456789012:role/AmazonEKS_EBS_CSI_DriverRole"
+        }
+        _composed({Addon = 5, IRSA = 0, OpenIDConnectProvider = 0})
+    ])
+    # With neither a role nor a pod identity, none is stated.
+    _test("import-ebs-csi-without-a-role", {
+        managementPolicies = ["Observe"]
+        karpenter.enabled = False
+        addons.ebsCsi.irsa.enabled = False
+    }, _all_observed, [
+        {
+            apiVersion = _eks
+            kind = "Addon"
+            metadata.name = "legacy-ebs-csi"
+            spec.forProvider = {"(contains(keys(@), 'serviceAccountRoleArn'))" = False}
+        }
+        _composed({IRSA = 0})
+    ])
+    # Said out loud, true is the default: the add-on waits for its role, and
+    # an add-on that is off has no IRSA whatever irsa says.
+    _test("ebs-csi-irsa-enabled-true-is-the-default", {
+        addons.ebsCsi.irsa.enabled = True
+    }, _all_observed, [
+        {
+            apiVersion = _eks
+            kind = "Addon"
+            metadata.name = "legacy-ebs-csi"
+            spec.forProvider.serviceAccountRoleArn = "arn:aws:iam::123456789012:role/legacy-ebs-csi"
+        }
+        _composed({Addon = 5, IRSA = 2})
+    ])
+    _test("ebs-csi-waits-for-its-irsa", {
+        addons.ebsCsi.irsa.enabled = True
+    }, [_cp_role, _node_role, _fargate_role, _key, _cluster, _oidc_provider, _fargate_profile], [
+        _composed({Addon = 4, IRSA = 2})
+    ])
+    _test("no-irsa-for-an-ebs-csi-that-is-off", {
+        addons.ebsCsi = {enabled = False, irsa.enabled = True}
+        karpenter.enabled = False
+    }, _all_observed, [
+        _composed({Addon = 4, IRSA = 0})
+    ])
+
+    # The other four state a role of their own the same way.
+    _test("import-add-on-role", {
+        managementPolicies = ["Observe"]
+        addons = {
+            vpcCni.forProvider.serviceAccountRoleArn = "arn:aws:iam::123456789012:role/vpc-cni"
+            kubeProxy.forProvider.tags = {}
+        }
+    }, _all_observed, [
+        {
+            apiVersion = _eks
+            kind = "Addon"
+            metadata.name = "legacy-vpc-cni"
+            spec.forProvider.serviceAccountRoleArn = "arn:aws:iam::123456789012:role/vpc-cni"
+        }
+        {
+            apiVersion = _eks
+            kind = "Addon"
+            metadata.name = "legacy-kube-proxy"
+            spec.forProvider = {"(contains(keys(@), 'serviceAccountRoleArn'))" = False}
+        }
+    ])
 ]
 
 items = _items

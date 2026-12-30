@@ -209,6 +209,7 @@ write. Leave it out to keep the composition's values.
 | A resource's tags | `<resource>.forProvider.tags`: the complete tag map of that one resource. It replaces `Name`, the `hops.ops.com.ai/*` tags and `spec.tags`. `{}` means no tags |
 | Authentication mode, creator admin | `forProvider.accessConfig` (whole block) |
 | Encryption resources or key | `forProvider.encryptionConfig` (whole block, including `provider.keyArn`); no secrets encryption: `encryptionEnabled: false` |
+| Encryption with a key that is not the cluster's own (shared, another account's, without an alias) | `encryptionEnabled: false` and `forProvider.encryptionConfig`: no Key or Alias, and the cluster is still encrypted with the key stated |
 | KMS key description, deletion window | `kms.forProvider.description`, `kms.forProvider.deletionWindowInDays` |
 | OIDC client IDs, thumbprints | `oidc.forProvider.clientIdList`, `oidc.forProvider.thumbprintList`; no IAM OIDC provider: `oidc.enabled: false` |
 | Role trust policy, path | `<role>.forProvider.assumeRolePolicy`, `.path` |
@@ -217,6 +218,8 @@ write. Leave it out to keep the composition's values.
 | An access entry's tags | `iam.nodeRole.accessEntry.forProvider.tags`, `accessEntries[].forProvider.tags`. The composition writes none and `spec.tags` does not reach them: tags left out are removed once the entry is managed |
 | Add-on conflict resolution | `addons.<name>.forProvider.resolveConflictsOnCreate`, `.resolveConflictsOnUpdate`; an add-on the cluster lacks: `addons.<name>.enabled: false` |
 | An add-on without a field of its own | an entry of `addons.additional`: `name` as EKS knows it, `version`, `configurationValues`, `forProvider`. Its IAM role is not made here: `forProvider.serviceAccountRoleArn` or `forProvider.podIdentityAssociation` |
+| An add-on's IAM role | `addons.<name>.forProvider.serviceAccountRoleArn` or `.podIdentityAssociation`. For `ebsCsi` the composition writes the role of its IRSA; for the others it writes none, and a role left out is removed once the add-on is managed |
+| An EBS CSI driver without an IRSA made here | `addons.ebsCsi.irsa.enabled: false`: no IRSA, no wait for one, and `oidc.enabled` is not needed. Its role goes in `forProvider`, as above; with none, the driver has the node role's permissions |
 | EBS CSI and Karpenter IRSA policy documents | `addons.ebsCsi.irsa.policy.forProvider.policy`, `karpenter.irsa.policy.forProvider.policy` |
 
 **ClusterAuth.** `ClusterAuth` ignores `managementPolicies`: it writes a
@@ -239,15 +242,23 @@ does not need it.
 - Every add-on other than vpc-cni, coredns, kube-proxy, eks-pod-identity-agent
   and aws-ebs-csi-driver: an entry of `addons.additional`, by name, with its
   version, tags and, when it has them, configuration values and roles.
+- An EBS CSI add-on whose role this composition's IRSA would not render as it
+  is: `addons.ebsCsi.irsa.enabled: false`, and the role or pod identity in its
+  `forProvider`. That is a role with the AWS managed policy
+  `AmazonEBSCSIDriverPolicy`, one without a customer managed policy, one another
+  resource has imported, or none. No XR imports such a role, as each would add a
+  policy that is not in AWS.
+- A key that is not the cluster's own: `encryptionEnabled: false` and
+  `forProvider.encryptionConfig`. The key is not imported.
 
 See `examples/eksclusters/import-observe.yaml`,
 `examples/eksclusters/import-observe-access-entries.yaml`,
-`examples/eksclusters/import-observe-config-map.yaml` and
-`examples/eksclusters/import-observe-addons.yaml`. The nested IRSA fields need an
+`examples/eksclusters/import-observe-config-map.yaml`,
+`examples/eksclusters/import-observe-addons.yaml` and
+`examples/eksclusters/import-observe-ebs-csi.yaml`. The nested IRSA fields need an
 `aws-irsa` release that has `role.forProvider` and `policy.forProvider`.
 
-**Not importable yet.** An encryption key with no alias; the EBS CSI add-on
-without an IRSA role; ARNs outside the `aws` partition.
+**Not importable yet.** ARNs outside the `aws` partition.
 
 ## Reuse in-cluster provider configs
 
@@ -283,6 +294,7 @@ credentials for remote management.
 | `iam.nodeRole.enabled` | `true` |
 | `iam.nodeRole.accessEntry.enabled` | `true` |
 | `addons.*.enabled` | `true` |
+| `addons.ebsCsi.irsa.enabled` | `true` |
 | `addons.additional` | `[]` |
 | `addons.coredns.configurationValues` | `{"computeType":"Fargate"}` |
 | `storage.defaultClass.enabled` | `true` |

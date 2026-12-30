@@ -21,7 +21,7 @@
 {{- end }}
 {{- range $addon := $addons }}
 {{- $cfg := $addon.cfg | default (get $ec.addons $addon.key) }}
-{{- $hasEbsRole := or (ne $addon.key "ebsCsi") (ne ($obs.ebsCsiIrsa.roleArn | default "") "") }}
+{{- $hasEbsRole := or (ne $addon.key "ebsCsi") (not $cfg.irsaEnabled) (ne ($obs.ebsCsiIrsa.roleArn | default "") "") }}
 {{- $isCoredns := eq $addon.key "coredns" }}
 {{- $hasFargateProfile := or (not $isCoredns) (not $ec.fargate.enabled) (ne ($obs.fargateProfile.id | default "") "") $keepCoredns }}
 {{- if and $cfg.enabled $hasEbsRole $hasFargateProfile (or $ec.render.addons (and $isCoredns $observedCoredns)) }}
@@ -44,7 +44,7 @@ spec:
     {{- if $cfg.configurationValues }}
     configurationValues: {{ $cfg.configurationValues | quote }}
     {{- end }}
-    {{- if and (eq $addon.key "ebsCsi") (ne ($obs.ebsCsiIrsa.roleArn | default "") "") }}
+    {{- if and (eq $addon.key "ebsCsi") $cfg.irsaEnabled (ne ($obs.ebsCsiIrsa.roleArn | default "") "") }}
     serviceAccountRoleArn: {{ $obs.ebsCsiIrsa.roleArn }}
     {{- end }}
     region: {{ $ec.cluster.region }}
