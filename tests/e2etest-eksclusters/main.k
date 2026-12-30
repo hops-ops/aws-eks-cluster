@@ -181,7 +181,7 @@ _items = [
                         clusterName = _test_name
                         region = _region
                         accountId = _account_id
-                        version = "1.35"
+                        version = "1.36"
                         # Use subnet IDs from persistent hops-test network
                         subnetIds = _private_subnet_ids
                         providerConfigRef = {
