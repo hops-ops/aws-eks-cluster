@@ -44,7 +44,9 @@ jobs:
           { "example": "examples/eksclusters/import-observe-access-entries.yaml", "observed_resources": "examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1" },
           { "example": "examples/eksclusters/import-observe-config-map.yaml", "observed_resources": "examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1" },
           { "example": "examples/eksclusters/import-observe-addons.yaml", "observed_resources": "examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1" },
-          { "example": "examples/eksclusters/import-observe-ebs-csi.yaml", "observed_resources": "examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1" }
+          { "example": "examples/eksclusters/import-observe-ebs-csi.yaml", "observed_resources": "examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1" },
+          { "example": "examples/eksclusters/import-observe-fargate.yaml", "observed_resources": "examples/eksclusters/import-observe/test/mocks/observed-resources/steps/2" },
+          { "example": "examples/eksclusters/import-observe-karpenter.yaml", "observed_resources": "examples/eksclusters/import-observe/test/mocks/observed-resources/steps/2" }
         ]
       api_path: apis/eksclusters
       error_on_missing_schemas: true

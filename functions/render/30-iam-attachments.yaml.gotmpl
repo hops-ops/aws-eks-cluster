@@ -17,8 +17,8 @@
     {{- $attachments = append $attachments (dict "resource" "iam-attach-node-cni" "name" (printf "%s-node-cni" $ec.cluster.name) "role" $ec.iam.nodeRoleName "roleAwsName" $ec.iam.nodeRoleAwsName "policyArn" "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy") }}
   {{- end }}
 {{- end }}
-{{- if $ec.fargate.enabled }}
-  {{- $attachments = append $attachments (dict "resource" "iam-attach-fargate-pod-execution" "name" (printf "%s-fargate-pod-execution" $ec.cluster.name) "role" $ec.iam.fargateRoleName "roleAwsName" $ec.iam.fargateRoleAwsName "policyArn" "arn:aws:iam::aws:policy/AmazonEKSFargatePodExecutionRolePolicy") }}
+{{- range $role := $ec.fargate.roles }}
+  {{- $attachments = append $attachments (dict "resource" $role.attachment "name" $role.attachmentName "role" $role.name "roleResource" $role.resource "roleAwsName" $role.awsName "policyArn" "arn:aws:iam::aws:policy/AmazonEKSFargatePodExecutionRolePolicy") }}
 {{- end }}
 
 {{- range $attachment := $attachments }}
@@ -55,8 +55,8 @@ spec:
   {{- $roleReady = $obs.controlPlaneRole.ready }}
 {{- else if eq $attachment.role $ec.iam.nodeRoleName }}
   {{- $roleReady = $obs.nodeRole.ready }}
-{{- else if eq $attachment.role $ec.iam.fargateRoleName }}
-  {{- $roleReady = $obs.fargateRole.ready }}
+{{- else if $attachment.roleResource }}
+  {{- $roleReady = get $readiness $attachment.roleResource | default false }}
 {{- end }}
 {{- if and $roleReady (get $readiness $attachment.resource) }}
 ---

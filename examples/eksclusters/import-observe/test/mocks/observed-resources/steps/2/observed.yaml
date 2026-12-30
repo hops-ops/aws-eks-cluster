@@ -1,0 +1,171 @@
+apiVersion: iam.aws.m.upbound.io/v1beta1
+kind: Role
+metadata:
+  namespace: example-env
+  name: legacy-controlplane
+  annotations:
+    crossplane.io/composition-resource-name: iam-role-controlplane
+    gotemplating.fn.crossplane.io/composition-resource-name: iam-role-controlplane
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:iam::123456789012:role/eksctl-legacy-cluster-ServiceRole-1A2B3C4D5E6F
+    id: eksctl-legacy-cluster-ServiceRole-1A2B3C4D5E6F
+    name: eksctl-legacy-cluster-ServiceRole-1A2B3C4D5E6F
+---
+apiVersion: eks.aws.m.upbound.io/v1beta1
+kind: Cluster
+metadata:
+  namespace: example-env
+  name: legacy
+  annotations:
+    crossplane.io/composition-resource-name: cluster
+    gotemplating.fn.crossplane.io/composition-resource-name: cluster
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+    reason: Available
+  atProvider:
+    arn: arn:aws:eks:us-east-2:123456789012:cluster/legacy
+    endpoint: https://ABCDEF1234567890.gr7.us-east-2.eks.amazonaws.com
+    id: legacy
+    identity:
+    - oidc:
+      - issuer: https://oidc.eks.us-east-2.amazonaws.com/id/ABCDEF1234567890
+    status: ACTIVE
+    vpcConfig:
+      clusterSecurityGroupId: sg-0123456789abcdef0
+      subnetIds:
+      - subnet-0000000000000000a
+      - subnet-0000000000000000b
+---
+apiVersion: iam.aws.m.upbound.io/v1beta1
+kind: OpenIDConnectProvider
+metadata:
+  namespace: example-env
+  name: legacy
+  annotations:
+    crossplane.io/composition-resource-name: oidc-provider
+    gotemplating.fn.crossplane.io/composition-resource-name: oidc-provider
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-2.amazonaws.com/id/ABCDEF1234567890
+---
+apiVersion: iam.aws.m.upbound.io/v1beta1
+kind: Role
+metadata:
+  namespace: example-env
+  name: legacy-fargate
+  annotations:
+    crossplane.io/composition-resource-name: iam-role-fargate
+    gotemplating.fn.crossplane.io/composition-resource-name: iam-role-fargate
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:iam::123456789012:role/eksctl-legacy-FargatePodExecutionRole-1A2B3C4D5E6F
+    id: eksctl-legacy-FargatePodExecutionRole-1A2B3C4D5E6F
+---
+apiVersion: iam.aws.m.upbound.io/v1beta1
+kind: Role
+metadata:
+  namespace: example-env
+  name: legacy-fargate-batch
+  annotations:
+    crossplane.io/composition-resource-name: iam-role-fargate-batch
+    gotemplating.fn.crossplane.io/composition-resource-name: iam-role-fargate-batch
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:iam::123456789012:role/fargate/batch-fargate-pods
+    id: batch-fargate-pods
+---
+apiVersion: sqs.aws.m.upbound.io/v1beta1
+kind: Queue
+metadata:
+  namespace: example-env
+  name: legacy-karpenter
+  annotations:
+    crossplane.io/composition-resource-name: karpenter-queue
+    gotemplating.fn.crossplane.io/composition-resource-name: karpenter-queue
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:sqs:us-east-2:123456789012:Karpenter-legacy
+    id: https://sqs.us-east-2.amazonaws.com/123456789012/Karpenter-legacy
+    url: https://sqs.us-east-2.amazonaws.com/123456789012/Karpenter-legacy
+---
+apiVersion: cloudwatchevents.aws.m.upbound.io/v1beta1
+kind: Rule
+metadata:
+  namespace: example-env
+  name: legacy-karpenter-spot-interruption
+  annotations:
+    crossplane.io/composition-resource-name: karpenter-rule-spot-interruption
+    gotemplating.fn.crossplane.io/composition-resource-name: karpenter-rule-spot-interruption
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:events:us-east-2:123456789012:rule/KarpenterSpotInterrupt-20240304101500000000000003
+    id: KarpenterSpotInterrupt-20240304101500000000000003
+---
+apiVersion: cloudwatchevents.aws.m.upbound.io/v1beta1
+kind: Rule
+metadata:
+  namespace: example-env
+  name: legacy-karpenter-rebalance
+  annotations:
+    crossplane.io/composition-resource-name: karpenter-rule-rebalance
+    gotemplating.fn.crossplane.io/composition-resource-name: karpenter-rule-rebalance
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:events:us-east-2:123456789012:rule/KarpenterInstanceRebalance-20240304101500000000000004
+    id: KarpenterInstanceRebalance-20240304101500000000000004
+---
+apiVersion: cloudwatchevents.aws.m.upbound.io/v1beta1
+kind: Rule
+metadata:
+  namespace: example-env
+  name: legacy-karpenter-instance-state-change
+  annotations:
+    crossplane.io/composition-resource-name: karpenter-rule-instance-state-change
+    gotemplating.fn.crossplane.io/composition-resource-name: karpenter-rule-instance-state-change
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:events:us-east-2:123456789012:rule/KarpenterInstanceStateChange-20240304101500000000000005
+    id: KarpenterInstanceStateChange-20240304101500000000000005
+---
+apiVersion: cloudwatchevents.aws.m.upbound.io/v1beta1
+kind: Rule
+metadata:
+  namespace: example-env
+  name: legacy-karpenter-capacity-reservation
+  annotations:
+    crossplane.io/composition-resource-name: karpenter-rule-capacity-reservation
+    gotemplating.fn.crossplane.io/composition-resource-name: karpenter-rule-capacity-reservation
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:events:us-east-2:123456789012:rule/KarpenterCapacityReservation-20240304101500000000000006
+    id: KarpenterCapacityReservation-20240304101500000000000006

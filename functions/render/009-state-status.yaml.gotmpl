@@ -9,7 +9,7 @@
   (or (not $ec.cluster.encryptionEnabled) $obs.kms.ready)
   (or (not $ec.oidc.enabled) $obs.oidcProvider.ready)
   (or (not $ec.fargate.enabled) $obs.fargateProfile.ready)
-  (or (not $ec.karpenter.enabled) $obs.karpenterRelease.ready)
+  (or (not $ec.render.karpenterInstalled) $obs.karpenterRelease.ready)
 }}
 
 {{- $state = set $state "status" (dict

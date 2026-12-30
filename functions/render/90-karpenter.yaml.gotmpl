@@ -65,9 +65,10 @@ spec:
     "clusterEndpoint" $obs.cluster.endpoint
     "interruptionQueue" $ec.karpenter.queueName
   )
-  "serviceAccount" (dict
-    "name" $ec.karpenter.serviceAccountName
-    "annotations" (dict "eks.amazonaws.com/role-arn" $obs.karpenterIrsa.roleArn)
+  "serviceAccount" (ternary
+    (dict "name" $ec.karpenter.serviceAccountName "annotations" (dict "eks.amazonaws.com/role-arn" $obs.karpenterIrsa.roleArn))
+    (dict "name" $ec.karpenter.serviceAccountName)
+    $ec.karpenter.irsaEnabled
   )
   "controller" (dict
     "resources" (dict
@@ -95,7 +96,7 @@ spec:
     namespace: {{ $ec.karpenter.namespace }}
     wait: true
     {{- /* Retain working auth/settings when upstream observations are incomplete. */}}
-    {{- if and (hasKey $obs._raw "karpenter-release") (or (not $obs.karpenterIrsa.roleArn) (not $obs.cluster.endpoint)) }}
+    {{- if and (hasKey $obs._raw "karpenter-release") (or (and $ec.karpenter.irsaEnabled (not $obs.karpenterIrsa.roleArn)) (not $obs.cluster.endpoint)) }}
     values:
       {{- toYaml $obs.karpenterRelease.values | nindent 6 }}
     {{- else if gt (len $ec.karpenter.overrideAllValues) 0 }}
@@ -226,7 +227,7 @@ spec:
 {{- end }}
 {{- end }}
 
-{{- if $ec.karpenter.enabled }}
+{{- if $ec.render.karpenterInstalled }}
 {{- $createCapacity := $ec.render.createKarpenterCapacity }}
 {{- $nodeClassBase := dict
   "role" $obs.nodeRole.name

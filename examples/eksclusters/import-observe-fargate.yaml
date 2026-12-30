@@ -1,0 +1,90 @@
+# Observe a cluster that runs pods on Fargate through several profiles.
+#
+# - fargate.additional: every profile but one. Their order does not matter; a
+#   profile is found by its name.
+# - The pod execution role. By default further profiles use the one of
+#   fargate.podExecutionRole, as eksctl sets it up. A profile with a role of its
+#   own, as terraform-aws-modules make them, gives podExecutionRole. A role
+#   that several clusters use, such as the AmazonEKSFargatePodExecutionRole of
+#   the EKS documentation, is given by arn, and no XR manages it here.
+# - subnetIds and selectors are stated whole: AWS cannot change a profile, so
+#   any difference would replace it.
+#
+# See import-observe.yaml for what else an import states.
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: EKSCluster
+metadata:
+  name: legacy
+  namespace: example-env
+spec:
+  managementPolicies: ["Observe"]
+  externalName: legacy
+  clusterName: legacy
+  region: us-east-2
+  accountId: "123456789012"
+  version: "1.33"
+  ipFamily: ipv4
+  subnetIds:
+    - subnet-0000000000000000a
+    - subnet-0000000000000000b
+  encryptionEnabled: false
+  clusterAuth:
+    enabled: false
+  oidc:
+    enabled: false
+  karpenter:
+    enabled: false
+  storage:
+    defaultClass:
+      enabled: false
+  addons:
+    ebsCsi:
+      enabled: false
+  fargate:
+    profileName: fp-default
+    selectors:
+      - namespace: default
+      - namespace: kube-system
+        labels:
+          k8s-app: kube-dns
+    subnetIds:
+      - subnet-0000000000000000a
+    forProvider:
+      tags:
+        alpha.eksctl.io/cluster-name: legacy
+    podExecutionRole:
+      externalName: eksctl-legacy-FargatePodExecutionRole-1A2B3C4D5E6F
+      forProvider:
+        tags: {}
+    additional:
+      - name: jobs
+        selectors:
+          - namespace: jobs-*
+        subnetIds:
+          - subnet-0000000000000000a
+          - subnet-0000000000000000b
+        forProvider:
+          tags: {}
+      - name: batch
+        selectors:
+          - namespace: batch
+            labels:
+              compute: fargate
+        subnetIds:
+          - subnet-0000000000000000b
+        forProvider:
+          tags: {}
+        podExecutionRole:
+          externalName: batch-fargate-pods
+          forProvider:
+            path: /fargate/
+            tags: {}
+      - name: shared
+        selectors:
+          - namespace: shared
+        subnetIds:
+          - subnet-0000000000000000b
+        forProvider:
+          tags: {}
+        podExecutionRole:
+          arn: arn:aws:iam::123456789012:role/AmazonEKSFargatePodExecutionRole

@@ -24,8 +24,8 @@ spec:
             x-kubernetes-validations:
             - rule: "!has(self.externalName) || self.externalName == '' || has(self.ipFamily)"
               message: ipFamily must be set explicitly when importing an existing EKS cluster.
-            - rule: "!has(self.iam) || !has(self.iam.nodeRole) || !has(self.iam.nodeRole.enabled) || self.iam.nodeRole.enabled || (has(self.karpenter) && has(self.karpenter.enabled) && !self.karpenter.enabled)"
-              message: iam.nodeRole.enabled false needs karpenter.enabled false; Karpenter nodes use the node role.
+            - rule: "!has(self.iam) || !has(self.iam.nodeRole) || !has(self.iam.nodeRole.enabled) || self.iam.nodeRole.enabled || (has(self.karpenter) && ((has(self.karpenter.enabled) && !self.karpenter.enabled) || (has(self.karpenter.release) && has(self.karpenter.release.enabled) && !self.karpenter.release.enabled)))"
+              message: iam.nodeRole.enabled false needs karpenter.enabled false or karpenter.release.enabled false; Karpenter nodes use the node role.
             required:
             - clusterName
             - region
@@ -219,7 +219,7 @@ spec:
                           true. Set to false for a cluster that has no node role of its
                           own: its node groups bring theirs (EKSNodeGroup). Switching it
                           off on a cluster that has them removes them. Needs
-                          karpenter.enabled false.
+                          karpenter.enabled false or karpenter.release.enabled false.
                       externalName:
                         type: string
                         description: Existing IAM role name to import (not ARN).
@@ -375,7 +375,17 @@ spec:
                       minLength: 1
                   podExecutionRole:
                     type: object
+                    description: |
+                      The IAM role that runs the pods of the profile, and of every
+                      profile in additional that gives none of its own.
                     properties:
+                      arn:
+                        type: string
+                        description: |
+                          ARN of a role that exists and that this cluster does not manage,
+                          for example one that several clusters use. The profile states it,
+                          no Role or policy attachment is rendered, and externalName and
+                          forProvider are not read.
                       externalName:
                         type: string
                         description: Existing IAM role name to import (not ARN).
@@ -421,6 +431,93 @@ spec:
                           type: object
                           additionalProperties:
                             type: string
+                  additional:
+                    type: array
+                    description: |
+                      Fargate profiles next to the one above, by name. Rendered while
+                      fargate.enabled is true.
+                    x-kubernetes-list-type: map
+                    x-kubernetes-list-map-keys:
+                    - name
+                    items:
+                      type: object
+                      required:
+                      - name
+                      - selectors
+                      properties:
+                        name:
+                          type: string
+                          description: |
+                            Name of the profile in EKS. An existing one of that name is
+                            imported. The objects in the cluster are named after it, with
+                            "_" as "-" and in lower case.
+                          minLength: 1
+                          maxLength: 100
+                          pattern: '^[0-9A-Za-z][A-Za-z0-9_-]*$'
+                        selectors:
+                          type: array
+                          minItems: 1
+                          items:
+                            type: object
+                            required:
+                            - namespace
+                            properties:
+                              namespace:
+                                type: string
+                              labels:
+                                type: object
+                                additionalProperties:
+                                  type: string
+                        subnetIds:
+                          type: array
+                          description: Private subnet IDs of the profile. Omitted or empty uses all cluster subnets.
+                          x-kubernetes-list-type: set
+                          items:
+                            type: string
+                            minLength: 1
+                        podExecutionRole:
+                          type: object
+                          description: |
+                            Omitted, the profile's pods run as the role of
+                            fargate.podExecutionRole. Given with arn, as that role, which
+                            exists. Given without arn ({} is enough), as a role of the profile's
+                            own, <clusterName>-fargate-<name>, rendered with
+                            AmazonEKSFargatePodExecutionRolePolicy attached.
+                          properties:
+                            arn:
+                              type: string
+                              description: ARN of a role that exists and that this cluster does not manage. externalName and forProvider are then not read.
+                            externalName:
+                              type: string
+                              description: Existing IAM role name to import (not ARN).
+                            forProvider:
+                              type: object
+                              description: |
+                                Overrides for the pod execution IAM Role's forProvider. Each key
+                                replaces the whole value the composition writes for that key, or
+                                adds one it does not write. tags is the complete tag map ({} for
+                                none): it replaces the Name and hops.ops.com.ai tags and
+                                spec.tags on this resource.
+                              x-kubernetes-preserve-unknown-fields: true
+                              properties:
+                                tags:
+                                  type: object
+                                  additionalProperties:
+                                    type: string
+                        forProvider:
+                          type: object
+                          description: |
+                            Overrides for the FargateProfile's forProvider. Each key
+                            replaces the whole value the composition writes for that key, or
+                            adds one it does not write. tags is the complete tag map ({} for
+                            none): it replaces the Name and hops.ops.com.ai tags and
+                            spec.tags on this resource.
+                          x-kubernetes-preserve-unknown-fields: true
+                          properties:
+                            tags:
+                              type: object
+                              additionalProperties:
+                                type: string
               karpenter:
                 type: object
                 description: Karpenter controller and default EC2 capacity.
@@ -447,9 +544,45 @@ spec:
                   overrideAllValues:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
+                  release:
+                    type: object
+                    description: |
+                      The part of Karpenter inside the cluster: its namespace, the Helm
+                      release, the node classes and the node pools.
+                    properties:
+                      enabled:
+                        type: boolean
+                        default: true
+                        description: false leaves all of it out, for example because something else installs Karpenter. The AWS resources stay.
+                  spotServiceLinkedRole:
+                    type: object
+                    description: |
+                      The service-linked role EC2 Spot uses. An AWS account has one, so
+                      the first cluster that renders it is enough.
+                    properties:
+                      enabled:
+                        type: boolean
+                        default: true
+                      forProvider:
+                        type: object
+                        description: |
+                          Overrides for the ServiceLinkedRole's forProvider. Each key
+                          replaces the whole value the composition writes for that key, or
+                          adds one it does not write. description and tags are what it can
+                          state: AWS decides the rest.
+                        x-kubernetes-preserve-unknown-fields: true
+                        properties:
+                          tags:
+                            type: object
+                            additionalProperties:
+                              type: string
                   irsa:
                     type: object
                     properties:
+                      enabled:
+                        type: boolean
+                        default: true
+                        description: false leaves out the controller's IAM role and policy, for a controller that has its role another way, such as EKS Pod Identity. The service account then has no role annotation.
                       role:
                         type: object
                         properties:
@@ -515,15 +648,51 @@ spec:
                             type: object
                             additionalProperties:
                               type: string
+                      policy:
+                        type: object
+                        description: The queue policy, which lets EventBridge send to the queue.
+                        properties:
+                          enabled:
+                            type: boolean
+                            default: true
+                            description: false renders no QueuePolicy, for a queue that has none.
+                          forProvider:
+                            type: object
+                            description: |
+                              Overrides for the QueuePolicy's forProvider. Each key
+                              replaces the whole value the composition writes for that key, or
+                              adds one it does not write. policy is the policy document.
+                            x-kubernetes-preserve-unknown-fields: true
                       rules:
                         type: object
                         description: |
-                          The EventBridge rules that feed the queue, by name:
-                          spot-interruption, rebalance, instance-state-change,
-                          scheduled-change.
+                          The EventBridge rules that feed the queue, by name. The cluster has
+                          spot-interruption, rebalance, instance-state-change and
+                          scheduled-change without being asked. Any other name, which must be
+                          a Kubernetes name, adds a rule: it gives its eventPattern in
+                          forProvider.
                         additionalProperties:
                           type: object
                           properties:
+                            enabled:
+                              type: boolean
+                              default: true
+                              description: false leaves out the rule and its target.
+                            externalName:
+                              type: string
+                              description: Name of an existing EventBridge rule on the default event bus to import. Its target is found by this name and its targetId.
+                            target:
+                              type: object
+                              description: What makes the rule send to the queue.
+                              properties:
+                                forProvider:
+                                  type: object
+                                  description: |
+                                    Overrides for the EventBridge Target's forProvider. Each key
+                                    replaces the whole value the composition writes for that key, or
+                                    adds one it does not write. targetId is the id of an existing
+                                    target to import.
+                                  x-kubernetes-preserve-unknown-fields: true
                             forProvider:
                               type: object
                               description: |

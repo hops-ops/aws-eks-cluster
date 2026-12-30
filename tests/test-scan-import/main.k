@@ -155,6 +155,54 @@ _exact_tags = lambda apiVersion: str, kind: str, name: str, tags: {str:str} -> a
     }
 }
 
+_shared_fargate_role = "arn:aws:iam::123456789012:role/AmazonEKSFargatePodExecutionRole"
+_capacity_pattern = """{"detail-type":["EC2 Capacity Reservation Instance Interruption Warning"],"source":["aws.ec2"]}"""
+
+_profile = lambda name: str, externalName: str, forProvider: {str:} -> any {
+    {
+        apiVersion = _eks
+        kind = "FargateProfile"
+        metadata = {
+            name = "legacy-${name}"
+            annotations = {"crossplane.io/external-name" = externalName}
+        }
+        spec.forProvider = forProvider
+    }
+}
+
+_rule = lambda name: str, externalName: str, forProvider: {str:} -> any {
+    {
+        apiVersion = _events
+        kind = "Rule"
+        metadata = {
+            name = "legacy-karpenter-${name}"
+            annotations = {"crossplane.io/external-name" = externalName}
+        }
+        spec.forProvider = forProvider
+    }
+}
+
+_target = lambda name: str, forProvider: {str:} -> any {
+    {
+        apiVersion = _events
+        kind = "Target"
+        metadata.name = "legacy-karpenter-${name}"
+        spec.forProvider = forProvider
+    }
+}
+
+_usage = lambda name: str, ofKind: str, of: str, byKind: str, by: str -> any {
+    {
+        apiVersion = "protection.crossplane.io/v1beta1"
+        kind = "Usage"
+        metadata.name = name
+        spec = {
+            of = {kind = ofKind, resourceRef.name = of}
+            by = {kind = byKind, resourceRef.name = by}
+        }
+    }
+}
+
 _no_external_name = {"(contains(keys(@), 'crossplane.io/external-name'))" = False}
 
 # How many resources of each kind the XR composes: what is absent shows here.
@@ -831,6 +879,214 @@ _items = [
             metadata.name = "legacy-kube-proxy"
             spec.forProvider = {"(contains(keys(@), 'serviceAccountRoleArn'))" = False}
         }
+    ])
+
+    # A pod execution role this cluster does not manage: the profile states
+    # it, waits for no role of its own, and none is rendered.
+    _test("import-fargate-role-by-arn", {
+        managementPolicies = ["Observe"]
+        karpenter.enabled = False
+        fargate = {
+            profileName = "default"
+            podExecutionRole.arn = _shared_fargate_role
+            additional = [{name = "jobs", selectors = [{namespace = "jobs"}]}]
+        }
+    }, [_cp_role, _node_role, _key, _cluster], [
+        _profile("default", "default", {podExecutionRoleArn = _shared_fargate_role, "(contains(keys(@), 'podExecutionRoleArnRef'))" = False})
+        _profile("jobs", "jobs", {podExecutionRoleArn = _shared_fargate_role, selector = [{namespace = "jobs"}]})
+        _composed({FargateProfile = 2, Role = 2})
+    ])
+
+    # Further profiles: one with the cluster's role, one with a role of its
+    # own, one with a role that is somebody else's. Everything about each is
+    # stated, and a name Kubernetes refuses is only the external name.
+    _test("import-additional-fargate-profiles", {
+        managementPolicies = ["Observe"]
+        karpenter.enabled = False
+        fargate = {
+            subnetIds = ["subnet-aaa"]
+            forProvider.tags = {}
+            podExecutionRole.externalName = "eksctl-legacy-FargatePodExecutionRole"
+            additional = [
+                {
+                    name = "Team_A"
+                    selectors = [
+                        {namespace = "team-a", labels = {"scheduler" = "fargate", "on" = "yes"}}
+                        {namespace = "team-a-jobs"}
+                    ]
+                    subnetIds = ["subnet-bbb"]
+                    forProvider.tags = _odd_tags
+                }
+                {
+                    name = "batch"
+                    selectors = [{namespace = "batch"}]
+                    podExecutionRole = {
+                        externalName = "batch-pods"
+                        forProvider = {path = "/fargate/", tags = {}, assumeRolePolicy = _empty_policy}
+                    }
+                }
+                {
+                    name = "shared"
+                    selectors = [{namespace = "shared"}]
+                    podExecutionRole.arn = _shared_fargate_role
+                }
+            ]
+        }
+    }, _all_observed + [_role("fargate-batch", "iam-role-fargate-batch")], [
+        _profile("bootstrap", "bootstrap", {podExecutionRoleArnRef.name = "legacy-fargate", subnetIds = ["subnet-aaa"]})
+        _profile("team-a", "Team_A", {
+            podExecutionRoleArnRef.name = "legacy-fargate"
+            selector = [
+                {namespace = "team-a", labels = {"scheduler" = "fargate", "on" = "yes"}}
+                {namespace = "team-a-jobs"}
+            ]
+            subnetIds = ["subnet-bbb"]
+        })
+        _exact_tags(_eks, "FargateProfile", "legacy-team-a", _odd_tags)
+        _profile("batch", "batch", {podExecutionRoleArnRef.name = "legacy-fargate-batch", subnetIds = ["subnet-aaa", "subnet-bbb"]})
+        _exact_tags(_eks, "FargateProfile", "legacy-batch", _stamped("legacy-batch"))
+        _profile("shared", "shared", {podExecutionRoleArn = _shared_fargate_role, "(contains(keys(@), 'podExecutionRoleArnRef'))" = False})
+        {
+            apiVersion = _iam
+            kind = "Role"
+            metadata = {
+                name = "legacy-fargate-batch"
+                annotations = {"crossplane.io/external-name" = "batch-pods"}
+            }
+            spec.forProvider = {path = "/fargate/", assumeRolePolicy = _empty_policy, "(length(tags))" = 0}
+        }
+        _attachment("fargate-pod-execution", "eksctl-legacy-FargatePodExecutionRole/${_aws_managed}/AmazonEKSFargatePodExecutionRolePolicy")
+        _attachment("fargate-pod-execution-batch", "batch-pods/${_aws_managed}/AmazonEKSFargatePodExecutionRolePolicy")
+        _composed({FargateProfile = 4, Role = 4})
+    ])
+    # A profile waits for the role it refers to, and for no other.
+    _test("an-additional-fargate-profile-waits-for-its-own-role", {
+        fargate.additional = [
+            {name = "batch", selectors = [{namespace = "batch"}], podExecutionRole = {}}
+            {name = "jobs", selectors = [{namespace = "jobs"}]}
+        ]
+    }, _all_observed, [
+        _profile("jobs", "jobs", {podExecutionRoleArnRef.name = "legacy-fargate"})
+        {apiVersion = _iam, kind = "Role", metadata.name = "legacy-fargate-batch"}
+        _composed({FargateProfile = 2, Role = 4})
+    ])
+    # Each profile is deleted before its role and the cluster.
+    _test("additional-fargate-profiles-have-usages", {
+        fargate.additional = [{name = "batch", selectors = [{namespace = "batch"}], podExecutionRole = {}}]
+    }, _all_observed + [
+        _role("fargate-batch", "iam-role-fargate-batch")
+        _observed(_iam, "RolePolicyAttachment", "legacy-fargate-pod-execution-batch", "iam-attach-fargate-pod-execution-batch", {})
+        _observed(_eks, "FargateProfile", "legacy-batch", "fargate-profile-batch", {atProvider.id = "legacy:batch"})
+    ], [
+        _usage("legacy-delete-fargate-profile-batch-before-role", "Role", "legacy-fargate-batch", "FargateProfile", "legacy-batch")
+        _usage("legacy-delete-fargate-profile-batch-before-cluster", "Cluster", "legacy", "FargateProfile", "legacy-batch")
+        _usage("legacy-delete-iam-attach-fargate-pod-execution-batch-before-role", "Role", "legacy-fargate-batch", "RolePolicyAttachment", "legacy-fargate-pod-execution-batch")
+    ])
+    _test("no-additional-fargate-profile-without-fargate", {
+        karpenter.enabled = False
+        fargate = {
+            enabled = False
+            additional = [{name = "batch", selectors = [{namespace = "batch"}], podExecutionRole = {}}]
+        }
+    }, _all_observed, [
+        _composed({FargateProfile = 0, Role = 2})
+    ])
+
+    # Karpenter as the terraform-aws-modules make it: the rules have other
+    # names, the targets another id, one rule is missing and there is one
+    # more. Nothing inside the cluster is asked for.
+    _test("import-karpenter-as-it-is", {
+        managementPolicies = ["Observe"]
+        fargate.enabled = False
+        karpenter = {
+            release.enabled = False
+            spotServiceLinkedRole.forProvider = {description = "Default EC2 Spot Service Linked Role", tags = {}}
+            irsa = {
+                role = {externalName = "KarpenterController", forProvider.tags = {}}
+                policy = {externalName = "KarpenterController", forProvider.policy = _empty_policy}
+            }
+            interruptionQueue = {
+                name = "Karpenter-legacy"
+                externalName = _queue_url
+                policy.forProvider.policy = _empty_policy
+                rules = {
+                    "spot-interruption" = {
+                        externalName = "KarpenterSpotInterrupt-0001"
+                        forProvider = {description = "Karpenter interrupt", tags = {}}
+                        target.forProvider = {targetId = "KarpenterInterruptionQueueTarget", inputPath = "$.detail"}
+                    }
+                    "rebalance" = {enabled = False}
+                    "capacity-reservation" = {
+                        externalName = "KarpenterCapacityReservation-0005"
+                        forProvider = {eventPattern = _capacity_pattern, tags = {}}
+                        target.forProvider.targetId = "KarpenterInterruptionQueueTarget"
+                    }
+                }
+            }
+        }
+    }, _all_observed + [
+        _observed(_events, "Rule", "legacy-karpenter-${r}", "karpenter-rule-${r}", {}) for r in ["spot-interruption", "capacity-reservation"]
+    ], [
+        {
+            apiVersion = _iam
+            kind = "ServiceLinkedRole"
+            spec.forProvider = {
+                awsServiceName = "spot.amazonaws.com"
+                description = "Default EC2 Spot Service Linked Role"
+                "(length(tags))" = 0
+            }
+        }
+        {
+            apiVersion = _sqs
+            kind = "QueuePolicy"
+            metadata = {
+                name = "legacy-karpenter"
+                annotations = {"crossplane.io/external-name" = _queue_url}
+            }
+            spec.forProvider.policy = _empty_policy
+        }
+        _rule("spot-interruption", "KarpenterSpotInterrupt-0001", {description = "Karpenter interrupt"})
+        _rule("instance-state-change", "legacy-karpenter-instance-state-change", {})
+        _rule("scheduled-change", "legacy-karpenter-scheduled-change", {})
+        _rule("capacity-reservation", "KarpenterCapacityReservation-0005", {eventPattern = _capacity_pattern})
+        _target("spot-interruption", {
+            rule = "KarpenterSpotInterrupt-0001"
+            targetId = "KarpenterInterruptionQueueTarget"
+            inputPath = "$.detail"
+            arn = "arn:aws:sqs:us-east-1:123456789012:legacy"
+        })
+        _target("capacity-reservation", {rule = "KarpenterCapacityReservation-0005", targetId = "KarpenterInterruptionQueueTarget"})
+        _composed({Rule = 4, Target = 2, Queue = 1, QueuePolicy = 1, ServiceLinkedRole = 1, IRSA = 2, FargateProfile = 0, Object = 0, Release = 0})
+    ])
+    # Each part of it can be left out, whatever is observed.
+    _test("import-karpenter-without-its-parts", {
+        managementPolicies = ["Observe"]
+        karpenter = {
+            release.enabled = False
+            irsa.enabled = False
+            spotServiceLinkedRole.enabled = False
+            interruptionQueue.policy.enabled = False
+        }
+        useExistingProviderConfigs = True
+        storage.defaultClass.enabled = False
+    }, _all_observed, [
+        _composed({Queue = 1, QueuePolicy = 0, Rule = 4, ServiceLinkedRole = 0, IRSA = 1, Object = 0, Release = 0})
+    ])
+    # A controller whose role comes another way is installed without waiting
+    # for an IRSA and without the annotation that would name its role.
+    _test("karpenter-is-installed-without-an-irsa", {
+        useExistingProviderConfigs = True
+        fargate.enabled = False
+        karpenter.irsa.enabled = False
+        addons.coredns.enabled = False
+    }, _all_observed + [_observed("kubernetes.m.crossplane.io/v1alpha1", "Object", "legacy-karpenter-namespace", "karpenter-namespace", {})], [
+        {
+            apiVersion = "helm.m.crossplane.io/v1beta1"
+            kind = "Release"
+            metadata.name = "legacy-karpenter"
+            spec.forProvider.values.serviceAccount = {name = "karpenter", "(contains(keys(@), 'annotations'))" = False}
+        }
+        _composed({Release = 1, IRSA = 1})
     ])
 ]
 

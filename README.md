@@ -184,8 +184,11 @@ To prove an existing cluster matches before managing it, import with
 `iam.nodeRole.externalName`, `fargate.podExecutionRole.externalName`,
 `iam.nodeCniIpv6Policy.externalName` (names, not ARNs), `kms.externalName`
 (key ID), `kms.alias.externalName`, `oidc.externalName` (ARN),
+`fargate.additional[].name` (the profile) and
+`fargate.additional[].podExecutionRole.externalName`,
 `karpenter.interruptionQueue.externalName` (queue URL; the queue policy is
-found by it too), and `karpenter.irsa.{role,policy}.externalName` and
+found by it too), `karpenter.interruptionQueue.rules.<name>.externalName`
+(rule name; its target is found by it and by `target.forProvider.targetId`), and `karpenter.irsa.{role,policy}.externalName` and
 `addons.ebsCsi.irsa.{role,policy}.externalName` for the nested IRSA roles and
 policies. Role policy attachments need no field: the composition always writes
 their external name, `<role name>/<policy ARN>`, which is how the provider
@@ -195,9 +198,10 @@ wherever its ARN appears.
 **`forProvider`.** Each tagged resource takes a `forProvider` next to its
 external name: the cluster (`spec.forProvider`), `iam.controlPlaneRole`,
 `iam.nodeRole`, `iam.nodeCniIpv6Policy`, `fargate.podExecutionRole`, `fargate`
-(the profile), `kms`, `oidc`, `addons.<name>`, `addons.additional[]`,
-`karpenter.interruptionQueue`,
-`karpenter.interruptionQueue.rules.<name>`, and the nested IRSA
+(the profile), `fargate.additional[]` and its `podExecutionRole`, `kms`, `oidc`,
+`addons.<name>`, `addons.additional[]`, `karpenter.spotServiceLinkedRole`,
+`karpenter.interruptionQueue`, `karpenter.interruptionQueue.policy`,
+`karpenter.interruptionQueue.rules.<name>` and its `target`, and the nested IRSA
 `karpenter.irsa.{role,policy}` and `addons.ebsCsi.irsa.{role,policy}`. The node
 access entry has `iam.nodeRole.accessEntry.forProvider`, every other one
 `accessEntries[].forProvider`. Each key replaces the
@@ -214,12 +218,20 @@ write. Leave it out to keep the composition's values.
 | OIDC client IDs, thumbprints | `oidc.forProvider.clientIdList`, `oidc.forProvider.thumbprintList`; no IAM OIDC provider: `oidc.enabled: false` |
 | Role trust policy, path | `<role>.forProvider.assumeRolePolicy`, `.path` |
 | Node access entry type | `iam.nodeRole.accessEntry.forProvider.type`; the node role has no access entry: `iam.nodeRole.accessEntry.enabled: false` |
-| No node role of the cluster's own | `iam.nodeRole.enabled: false`: no Role, policy attachments, IPv6 CNI Policy or access entry. Needs `karpenter.enabled: false` |
+| No node role of the cluster's own | `iam.nodeRole.enabled: false`: no Role, policy attachments, IPv6 CNI Policy or access entry. Needs `karpenter.enabled: false` or `karpenter.release.enabled: false` |
 | An access entry's tags | `iam.nodeRole.accessEntry.forProvider.tags`, `accessEntries[].forProvider.tags`. The composition writes none and `spec.tags` does not reach them: tags left out are removed once the entry is managed |
 | Add-on conflict resolution | `addons.<name>.forProvider.resolveConflictsOnCreate`, `.resolveConflictsOnUpdate`; an add-on the cluster lacks: `addons.<name>.enabled: false` |
 | An add-on without a field of its own | an entry of `addons.additional`: `name` as EKS knows it, `version`, `configurationValues`, `forProvider`. Its IAM role is not made here: `forProvider.serviceAccountRoleArn` or `forProvider.podIdentityAssociation` |
 | An add-on's IAM role | `addons.<name>.forProvider.serviceAccountRoleArn` or `.podIdentityAssociation`. For `ebsCsi` the composition writes the role of its IRSA; for the others it writes none, and a role left out is removed once the add-on is managed |
 | An EBS CSI driver without an IRSA made here | `addons.ebsCsi.irsa.enabled: false`: no IRSA, no wait for one, and `oidc.enabled` is not needed. Its role goes in `forProvider`, as above; with none, the driver has the node role's permissions |
+| Several Fargate profiles | one in `fargate`, each other an entry of `fargate.additional`: `name`, `selectors`, `subnetIds`, `forProvider` |
+| A pod execution role that is not the cluster's own (several clusters use it) | `fargate.podExecutionRole.arn`, or `fargate.additional[].podExecutionRole.arn`: the profile states it, and no Role or attachment is rendered |
+| A Fargate profile with a role of its own | `fargate.additional[].podExecutionRole.externalName` and `.forProvider` |
+| Karpenter that something else installed | `karpenter.release.enabled: false`: no Namespace, Helm release, EC2NodeClass or NodePool, also once `clusterAuth` is on |
+| A Karpenter controller without an IRSA (EKS Pod Identity) | `karpenter.irsa.enabled: false` |
+| Interruption rules with other names or targets | `karpenter.interruptionQueue.rules.<name>.externalName`, `.target.forProvider.targetId`; a rule AWS lacks: `.enabled: false`; one the composition lacks: any other `<name>` with `forProvider.eventPattern` |
+| The queue policy | `karpenter.interruptionQueue.policy.forProvider.policy`; a queue without one: `policy.enabled: false` |
+| The EC2 Spot service-linked role | `karpenter.spotServiceLinkedRole.forProvider.description`; imported by another cluster of the account, or not there: `karpenter.spotServiceLinkedRole.enabled: false` |
 | EBS CSI and Karpenter IRSA policy documents | `addons.ebsCsi.irsa.policy.forProvider.policy`, `karpenter.irsa.policy.forProvider.policy` |
 
 **ClusterAuth.** `ClusterAuth` ignores `managementPolicies`: it writes a
@@ -250,12 +262,20 @@ does not need it.
   policy that is not in AWS.
 - A key that is not the cluster's own: `encryptionEnabled: false` and
   `forProvider.encryptionConfig`. The key is not imported.
+- Fargate profiles: `fargate` and `fargate.additional`, each with its subnets. A
+  pod execution role without `AmazonEKSFargatePodExecutionRolePolicy`, or one that
+  another cluster has imported, is given by `arn`.
+- Karpenter: `karpenter.enabled: true` with `release.enabled: false`, and only the
+  parts that are in AWS. The queue is the one the controller's role may receive
+  from, and the rules are the ones that send to it.
 
 See `examples/eksclusters/import-observe.yaml`,
 `examples/eksclusters/import-observe-access-entries.yaml`,
 `examples/eksclusters/import-observe-config-map.yaml`,
-`examples/eksclusters/import-observe-addons.yaml` and
-`examples/eksclusters/import-observe-ebs-csi.yaml`. The nested IRSA fields need an
+`examples/eksclusters/import-observe-addons.yaml`,
+`examples/eksclusters/import-observe-ebs-csi.yaml`,
+`examples/eksclusters/import-observe-fargate.yaml` and
+`examples/eksclusters/import-observe-karpenter.yaml`. The nested IRSA fields need an
 `aws-irsa` release that has `role.forProvider` and `policy.forProvider`.
 
 **Not importable yet.** ARNs outside the `aws` partition.
@@ -285,10 +305,16 @@ credentials for remote management.
 | `fargate.enabled` | `true` |
 | `fargate.profileName` | `bootstrap` |
 | `fargate.subnetIds` | All cluster subnets; independent of EKS control-plane placement. |
+| `fargate.additional` | `[]` |
 | `karpenter.enabled` | `true` |
+| `karpenter.release.enabled` | `true` |
+| `karpenter.irsa.enabled` | `true` |
+| `karpenter.spotServiceLinkedRole.enabled` | `true` |
 | `karpenter.namespace` | `karpenter` |
 | `karpenter.chartVersion` | `1.15.1` |
 | `karpenter.interruptionQueue.enabled` | `true` |
+| `karpenter.interruptionQueue.policy.enabled` | `true` |
+| `karpenter.interruptionQueue.rules.*.enabled` | `true` |
 | `karpenter.nodeClasses.default.name` | `hops-default` |
 | `karpenter.nodePools.default.name` | `hops-apps` |
 | `iam.nodeRole.enabled` | `true` |

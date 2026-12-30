@@ -32,6 +32,7 @@ spec:
     kind: {{ $ec.providerConfig.kind }}
 
 {{- if ne ($obs.karpenterQueue.arn | default "") "" }}
+{{- if $ec.karpenter.interruptionQueue.policy.enabled }}
 ---
 apiVersion: sqs.aws.m.upbound.io/v1beta1
 kind: QueuePolicy
@@ -62,6 +63,10 @@ spec:
     queueUrlRef:
       name: {{ $ec.cluster.name }}-karpenter
     region: {{ $ec.cluster.region }}
+    {{- /* karpenter.interruptionQueue.policy.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.karpenter.interruptionQueue.policy.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
@@ -89,31 +94,29 @@ spec:
       name: {{ $ec.cluster.name }}-karpenter
 {{- end }}
 
-{{- $events := list
-  (dict "name" "spot-interruption" "pattern" "{\"source\":[\"aws.ec2\"],\"detail-type\":[\"EC2 Spot Instance Interruption Warning\"]}")
-  (dict "name" "rebalance" "pattern" "{\"source\":[\"aws.ec2\"],\"detail-type\":[\"EC2 Instance Rebalance Recommendation\"]}")
-  (dict "name" "instance-state-change" "pattern" "{\"source\":[\"aws.ec2\"],\"detail-type\":[\"EC2 Instance State-change Notification\"]}")
-  (dict "name" "scheduled-change" "pattern" "{\"source\":[\"aws.health\"],\"detail-type\":[\"AWS Health Event\"]}")
-}}
-{{- range $event := $events }}
+{{- end }}
+
+{{- range $event := $ec.karpenter.interruptionQueue.rules }}
 ---
 apiVersion: cloudwatchevents.aws.m.upbound.io/v1beta1
 kind: Rule
 metadata:
-  name: {{ $ec.cluster.name }}-karpenter-{{ $event.name }}
+  name: {{ $event.objectName }}
   labels: {{ $ec.labels | toJson }}
   annotations:
     {{ setResourceNameAnnotation (printf "karpenter-rule-%s" $event.name) }}
-    crossplane.io/external-name: {{ $ec.cluster.name }}-karpenter-{{ $event.name }}
+    crossplane.io/external-name: {{ $event.awsName | toJson }}
 spec:
   managementPolicies: {{ $ec.managementPolicies | toJson }}
   forProvider:
     eventBusName: default
+    {{- if $event.pattern }}
     eventPattern: {{ $event.pattern | quote }}
+    {{- end }}
     region: {{ $ec.cluster.region }}
-    tags: {{ merge (dict "Name" (printf "%s-karpenter-%s" $ec.cluster.name $event.name)) $ec.tags | toJson }}
+    tags: {{ merge (dict "Name" $event.objectName) $ec.tags | toJson }}
     {{- /* karpenter.interruptionQueue.rules.<name>.forProvider: each key replaces the whole value written above. */}}
-    {{- range $key, $value := ((get $ec.karpenter.interruptionQueue.rules $event.name | default dict).forProvider | default dict) }}
+    {{- range $key, $value := $event.forProvider }}
     {{ $key | toJson }}: {{ $value | toJson }}
     {{- end }}
   providerConfigRef:
@@ -125,7 +128,7 @@ spec:
 apiVersion: cloudwatchevents.aws.m.upbound.io/v1beta1
 kind: Target
 metadata:
-  name: {{ $ec.cluster.name }}-karpenter-{{ $event.name }}
+  name: {{ $event.objectName }}
   labels: {{ $ec.labels | toJson }}
   annotations:
     {{ setResourceNameAnnotation (printf "karpenter-target-%s" $event.name) }}
@@ -134,9 +137,13 @@ spec:
   forProvider:
     arn: {{ $obs.karpenterQueue.arn }}
     eventBusName: default
-    rule: {{ $ec.cluster.name }}-karpenter-{{ $event.name }}
-    targetId: {{ $ec.cluster.name }}-karpenter-{{ $event.name }}
+    rule: {{ $event.awsName | toJson }}
+    targetId: {{ $event.objectName }}
     region: {{ $ec.cluster.region }}
+    {{- /* karpenter.interruptionQueue.rules.<name>.target.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $event.targetForProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
@@ -158,12 +165,12 @@ spec:
     apiVersion: cloudwatchevents.aws.m.upbound.io/v1beta1
     kind: Rule
     resourceRef:
-      name: {{ $ec.cluster.name }}-karpenter-{{ $event.name }}
+      name: {{ $event.objectName }}
   by:
     apiVersion: cloudwatchevents.aws.m.upbound.io/v1beta1
     kind: Target
     resourceRef:
-      name: {{ $ec.cluster.name }}-karpenter-{{ $event.name }}
+      name: {{ $event.objectName }}
 {{- end }}
 
 {{- if and $obs.karpenterQueue.ready $targetReady }}
@@ -186,7 +193,7 @@ spec:
     apiVersion: cloudwatchevents.aws.m.upbound.io/v1beta1
     kind: Target
     resourceRef:
-      name: {{ $ec.cluster.name }}-karpenter-{{ $event.name }}
+      name: {{ $event.objectName }}
 {{- end }}
 {{- end }}
 {{- end }}
