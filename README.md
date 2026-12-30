@@ -198,7 +198,8 @@ external name: the cluster (`spec.forProvider`), `iam.controlPlaneRole`,
 (the profile), `kms`, `oidc`, `addons.<name>`, `karpenter.interruptionQueue`,
 `karpenter.interruptionQueue.rules.<name>`, and the nested IRSA
 `karpenter.irsa.{role,policy}` and `addons.ebsCsi.irsa.{role,policy}`. The node
-access entry has `iam.nodeRole.accessEntry.forProvider`. Each key replaces the
+access entry has `iam.nodeRole.accessEntry.forProvider`, every other one
+`accessEntries[].forProvider`. Each key replaces the
 whole value the composition writes for that key, or adds one it does not
 write. Leave it out to keep the composition's values.
 
@@ -211,6 +212,7 @@ write. Leave it out to keep the composition's values.
 | OIDC client IDs, thumbprints | `oidc.forProvider.clientIdList`, `oidc.forProvider.thumbprintList`; no IAM OIDC provider: `oidc.enabled: false` |
 | Role trust policy, path | `<role>.forProvider.assumeRolePolicy`, `.path` |
 | Node access entry type | `iam.nodeRole.accessEntry.forProvider.type` |
+| An access entry's tags | `iam.nodeRole.accessEntry.forProvider.tags`, `accessEntries[].forProvider.tags`. The composition writes none and `spec.tags` does not reach them: tags left out are removed once the entry is managed |
 | Add-on conflict resolution | `addons.<name>.forProvider.resolveConflictsOnCreate`, `.resolveConflictsOnUpdate`; an add-on the cluster lacks: `addons.<name>.enabled: false` |
 | EBS CSI and Karpenter IRSA policy documents | `addons.ebsCsi.irsa.policy.forProvider.policy`, `karpenter.irsa.policy.forProvider.policy` |
 
@@ -221,7 +223,8 @@ because a managed cluster switched to `["Observe"]` still needs its
 kubeconfig. Unlike `useExistingProviderConfigs`, it does not hand Karpenter and
 storage to existing ProviderConfigs: nothing in the cluster is rendered.
 
-See `examples/eksclusters/import-observe.yaml`. The nested IRSA fields need an
+See `examples/eksclusters/import-observe.yaml` and
+`examples/eksclusters/import-observe-access-entries.yaml`. The nested IRSA fields need an
 `aws-irsa` release that has `role.forProvider` and `policy.forProvider`.
 
 **Not importable yet.** An encryption key with no alias; a cluster without the
