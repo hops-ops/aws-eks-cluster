@@ -31,7 +31,15 @@ EXAMPLES := \
     examples/eksclusters/coredns-on-karpenter.yaml::examples/test/mocks/observed-resources/standard/steps/3 \
     examples/eksclusters/standard.yaml::examples/test/mocks/observed-resources/standard/steps/1 \
     examples/eksclusters/standard.yaml::examples/test/mocks/observed-resources/standard/steps/2 \
-    examples/eksclusters/standard.yaml::examples/test/mocks/observed-resources/standard/steps/3
+    examples/eksclusters/standard.yaml::examples/test/mocks/observed-resources/standard/steps/3 \
+    examples/eksclusters/import-observe.yaml:: \
+    examples/eksclusters/import-observe.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1 \
+    examples/eksclusters/import-observe-access-entries.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1 \
+    examples/eksclusters/import-observe-config-map.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1 \
+    examples/eksclusters/import-observe-addons.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1 \
+    examples/eksclusters/import-observe-ebs-csi.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/1 \
+    examples/eksclusters/import-observe-fargate.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/2 \
+    examples/eksclusters/import-observe-karpenter.yaml::examples/eksclusters/import-observe/test/mocks/observed-resources/steps/2
 
 # Render all examples
 render\:all:

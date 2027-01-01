@@ -23,6 +23,10 @@ spec:
   managementPolicies: {{ $sharedRolePolicies | toJson }}
   forProvider:
     awsServiceName: spot.amazonaws.com
+    {{- /* karpenter.spotServiceLinkedRole.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.karpenter.spotServiceLinkedRole.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}

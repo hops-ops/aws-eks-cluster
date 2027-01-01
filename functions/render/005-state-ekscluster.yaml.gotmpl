@@ -6,6 +6,13 @@
 {{- $controlPlaneRoleName := printf "%s-controlplane" $eff.clusterName }}
 {{- $nodeRoleName := printf "%s-node" $eff.clusterName }}
 {{- $fargateRoleName := printf "%s-fargate" $eff.clusterName }}
+{{- $nodeCniIpv6PolicyName := printf "%s-node-cni-ipv6" $eff.clusterName }}
+{{- /* Names and ARNs in AWS. A role or policy keeps the name it has in AWS
+     (its external name, when one is given) and its path (forProvider.path). */}}
+{{- $controlPlaneRoleAwsName := $eff.iam.controlPlaneRole.externalName | default $controlPlaneRoleName }}
+{{- $nodeRoleAwsName := $eff.iam.nodeRole.externalName | default $nodeRoleName }}
+{{- $fargateRoleAwsName := $eff.fargate.podExecutionRole.externalName | default $fargateRoleName }}
+{{- $nodeCniIpv6PolicyAwsName := $eff.iam.nodeCniIpv6Policy.externalName | default $nodeCniIpv6PolicyName }}
 {{- $karpenterIrsaName := printf "%s-karpenter" $eff.clusterName }}
 {{- $ebsCsiIrsaName := printf "%s-ebs-csi" $eff.clusterName }}
 {{- $queueName := $eff.karpenter.interruptionQueue.name }}
@@ -15,23 +22,91 @@
 {{- $renderIamAttachments := ne ($obs.controlPlaneRole.arn | default "") "" }}
 {{- $renderKms := $eff.encryptionEnabled }}
 {{- $renderCluster := and (ne ($obs.controlPlaneRole.arn | default "") "") (or (not $eff.encryptionEnabled) (ne ($obs.kms.arn | default "") "")) }}
-{{- $renderClusterAuth := and (not $eff.useExistingProviderConfigs) (ne ($obs.cluster.endpoint | default "") "") }}
+{{- $renderClusterAuth := and $eff.clusterAuth.enabled (not $eff.useExistingProviderConfigs) (ne ($obs.cluster.endpoint | default "") "") }}
 {{- $renderProviderConfigs := and (not $eff.useExistingProviderConfigs) $obs.clusterAuth.ready }}
 {{- $clusterCredentialsReady := ternary $obs.cluster.ready $obs.clusterAuth.ready $eff.useExistingProviderConfigs }}
 {{- $renderOidc := and $eff.oidc.enabled (ne ($obs.cluster.oidcIssuer | default "") "") }}
-{{- $renderKarpenterIrsa := and $eff.karpenter.enabled (ne ($obs.oidcProvider.arn | default "") "") }}
-{{- $renderEbsCsiIrsa := and $eff.addons.ebsCsi.enabled (ne ($obs.oidcProvider.arn | default "") "") }}
-{{- $renderFargate := and $eff.fargate.enabled (ne ($obs.fargateRole.arn | default "") "") (ne ($obs.cluster.endpoint | default "") "") }}
+{{- $renderKarpenterIrsa := and $eff.karpenter.enabled $eff.karpenter.irsaEnabled (ne ($obs.oidcProvider.arn | default "") "") }}
+{{- $renderEbsCsiIrsa := and $eff.addons.ebsCsi.enabled $eff.addons.ebsCsi.irsaEnabled (ne ($obs.oidcProvider.arn | default "") "") }}
+{{- $fargateRoleGiven := $eff.fargate.podExecutionRole.arn }}
+{{- $renderFargateRole := and $eff.fargate.enabled (not $fargateRoleGiven) }}
+{{- $clusterReachable := ne ($obs.cluster.endpoint | default "") "" }}
+{{- $renderFargate := and $eff.fargate.enabled (or $fargateRoleGiven (ne ($obs.fargateRole.arn | default "") "")) $clusterReachable }}
+{{- /* Every pod execution role to render, and every profile. A profile has the
+     name of the Role it refers to, or the ARN of one that exists. A profile
+     name may hold "_" and capitals, which a Kubernetes name may not. */}}
+{{- $fargateRoles := list }}
+{{- if $renderFargateRole }}
+  {{- $fargateRoles = append $fargateRoles (dict
+    "resource" "iam-role-fargate"
+    "attachment" "iam-attach-fargate-pod-execution"
+    "attachmentName" (printf "%s-fargate-pod-execution" $eff.clusterName)
+    "name" $fargateRoleName
+    "awsName" $fargateRoleAwsName
+    "externalName" $eff.fargate.podExecutionRole.externalName
+    "forProvider" $eff.fargate.podExecutionRole.forProvider
+  ) }}
+{{- end }}
+{{- $fargateProfiles := list (dict
+  "render" $renderFargate
+  "resource" $eff.fargate.resourceName
+  "objectName" (printf "%s-%s" $eff.clusterName ($eff.fargate.profileName | replace "_" "-" | lower))
+  "name" $eff.fargate.profileName
+  "roleName" (ternary $fargateRoleName "" $renderFargateRole)
+  "roleArn" $fargateRoleGiven
+  "roleResource" "iam-role-fargate"
+  "selectors" $eff.fargate.selectors
+  "subnetIds" $eff.fargate.subnetIds
+  "forProvider" $eff.fargate.forProvider
+) }}
+{{- range $extra := $eff.fargate.additional }}
+  {{- $slug := $extra.name | replace "_" "-" | lower }}
+  {{- $roleResource := ternary (printf "iam-role-fargate-%s" $slug) "iam-role-fargate" $extra.ownRole }}
+  {{- $roleName := ternary (printf "%s-%s" $fargateRoleName $slug) (ternary $fargateRoleName "" $renderFargateRole) $extra.ownRole }}
+  {{- $roleArn := $extra.podExecutionRole.arn }}
+  {{- if $extra.ownRole }}
+    {{- if $eff.fargate.enabled }}
+      {{- $fargateRoles = append $fargateRoles (dict
+        "resource" $roleResource
+        "attachment" (printf "iam-attach-fargate-pod-execution-%s" $slug)
+        "attachmentName" (printf "%s-fargate-pod-execution-%s" $eff.clusterName $slug)
+        "name" $roleName
+        "awsName" ($extra.podExecutionRole.externalName | default $roleName)
+        "externalName" $extra.podExecutionRole.externalName
+        "forProvider" $extra.podExecutionRole.forProvider
+      ) }}
+    {{- end }}
+  {{- else if $roleArn }}
+    {{- $roleName = "" }}
+  {{- else }}
+    {{- $roleArn = $fargateRoleGiven }}
+  {{- end }}
+  {{- $roleEntry := get $obs._raw $roleResource | default dict }}
+  {{- $observedRoleArn := ((($roleEntry.resource | default dict).status | default dict).atProvider | default dict).arn | default "" }}
+  {{- $fargateProfiles = append $fargateProfiles (dict
+    "render" (and $eff.fargate.enabled (or $roleArn $observedRoleArn) $clusterReachable)
+    "resource" (printf "fargate-profile-%s" $slug)
+    "objectName" (printf "%s-%s" $eff.clusterName $slug)
+    "name" $extra.name
+    "roleName" $roleName
+    "roleArn" $roleArn
+    "roleResource" $roleResource
+    "selectors" $extra.selectors
+    "subnetIds" $extra.subnetIds
+    "forProvider" $extra.forProvider
+  ) }}
+{{- end }}
 {{- $renderAddons := ne ($obs.cluster.endpoint | default "") "" }}
-{{- $renderKarpenterNamespace := and $eff.karpenter.enabled $clusterCredentialsReady }}
-{{- $renderEc2SpotServiceLinkedRole := $eff.karpenter.enabled }}
+{{- $installKarpenter := and $eff.karpenter.enabled $eff.karpenter.releaseEnabled }}
+{{- $renderKarpenterNamespace := and $installKarpenter $clusterCredentialsReady }}
+{{- $renderEc2SpotServiceLinkedRole := and $eff.karpenter.enabled $eff.karpenter.spotServiceLinkedRole.enabled }}
 {{- $karpenterNamespaceReady := get $obs._readiness "karpenter-namespace" | default false }}
 {{- $corednsReady := or (not $eff.addons.coredns.enabled) $obs.addons.coredns.ready }}
 {{- /* Bootstrap readiness must not remove an existing release during an upgrade. */}}
 {{- $keepKarpenter := hasKey $obs._raw "karpenter-release" }}
-{{- $bootstrapKarpenter := and $clusterCredentialsReady $karpenterNamespaceReady $corednsReady (ne ($obs.karpenterIrsa.roleArn | default "") "") (or (not $eff.fargate.enabled) (ne ($obs.fargateProfile.id | default "") "")) }}
-{{- $renderKarpenterHelm := and $eff.karpenter.enabled (or $keepKarpenter $bootstrapKarpenter) }}
-{{- $createKarpenterCapacity := and $clusterCredentialsReady $obs.karpenterRelease.ready }}
+{{- $bootstrapKarpenter := and $clusterCredentialsReady $karpenterNamespaceReady $corednsReady (or (not $eff.karpenter.irsaEnabled) (ne ($obs.karpenterIrsa.roleArn | default "") "")) (or (not $eff.fargate.enabled) (ne ($obs.fargateProfile.id | default "") "")) }}
+{{- $renderKarpenterHelm := and $installKarpenter (or $keepKarpenter $bootstrapKarpenter) }}
+{{- $createKarpenterCapacity := and $installKarpenter $clusterCredentialsReady $obs.karpenterRelease.ready }}
 {{- $renderDefaultStorageClass := and $eff.storage.defaultClass.enabled $clusterCredentialsReady (ne ($obs.addons.ebsCsi.id | default "") "") }}
 {{- $renderInterruption := and $eff.karpenter.enabled $eff.karpenter.interruptionQueue.enabled }}
 
@@ -54,24 +129,27 @@
   "iam" (dict
     "controlPlaneRoleName" $controlPlaneRoleName
     "nodeRoleName" $nodeRoleName
-    "fargateRoleName" $fargateRoleName
-    "controlPlaneRoleArn" (printf "arn:aws:iam::%s:role/%s" $eff.accountId $controlPlaneRoleName)
-    "nodeRoleArn" (printf "arn:aws:iam::%s:role/%s" $eff.accountId $nodeRoleName)
-    "fargateRoleArn" (printf "arn:aws:iam::%s:role/%s" $eff.accountId $fargateRoleName)
+    "controlPlaneRoleAwsName" $controlPlaneRoleAwsName
+    "nodeRoleAwsName" $nodeRoleAwsName
+    "controlPlaneRoleArn" (printf "arn:aws:iam::%s:role%s%s" $eff.accountId ($eff.iam.controlPlaneRole.forProvider.path | default "/") $controlPlaneRoleAwsName)
+    "nodeRoleArn" (printf "arn:aws:iam::%s:role%s%s" $eff.accountId ($eff.iam.nodeRole.forProvider.path | default "/") $nodeRoleAwsName)
+    "fargateRoleArn" (printf "arn:aws:iam::%s:role%s%s" $eff.accountId ($eff.fargate.podExecutionRole.forProvider.path | default "/") $fargateRoleAwsName)
+    "nodeCniIpv6Policy" $eff.iam.nodeCniIpv6Policy
+    "nodeCniIpv6PolicyArn" (printf "arn:aws:iam::%s:policy%s%s" $eff.accountId ($eff.iam.nodeCniIpv6Policy.forProvider.path | default "/") $nodeCniIpv6PolicyAwsName)
     "ec2SpotServiceLinkedRoleArn" $ec2SpotServiceLinkedRoleArn
     "permissionsBoundary" $eff.permissionsBoundary
     "controlPlaneRole" $eff.iam.controlPlaneRole
     "nodeRole" $eff.iam.nodeRole
-    "fargateRole" $eff.fargate.podExecutionRole
   )
   "oidc" $eff.oidc
-  "fargate" $eff.fargate
+  "fargate" (merge (dict "roles" $fargateRoles "profiles" $fargateProfiles) $eff.fargate)
   "karpenter" (merge $eff.karpenter (dict
     "irsaName" $karpenterIrsaName
     "ebsCsiIrsaName" $ebsCsiIrsaName
     "queueName" $queueName
   ))
   "addons" $eff.addons
+  "additionalAddons" $eff.additionalAddons
   "storage" $eff.storage
   "tags" $eff.tags
   "labels" $eff.labels
@@ -79,6 +157,7 @@
   "clusterCredentialsReady" $clusterCredentialsReady
   "managementPolicies" $eff.managementPolicies
   "externalName" $eff.externalName
+  "forProvider" $eff.forProvider
   "kms" $eff.kms
   "adminRoleArn" $eff.adminRoleArn
   "accessEntries" $eff.accessEntries
@@ -95,10 +174,10 @@
     "oidc" $renderOidc
     "karpenterIrsa" $renderKarpenterIrsa
     "ebsCsiIrsa" $renderEbsCsiIrsa
-    "fargate" $renderFargate
     "addons" $renderAddons
     "karpenterNamespace" $renderKarpenterNamespace
     "karpenterHelm" $renderKarpenterHelm
+    "karpenterInstalled" $installKarpenter
     "createKarpenterCapacity" $createKarpenterCapacity
     "defaultStorageClass" $renderDefaultStorageClass
     "interruption" $renderInterruption

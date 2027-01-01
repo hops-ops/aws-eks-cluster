@@ -1,0 +1,63 @@
+# Observe a cluster from before access entries: its authentication mode is
+# CONFIG_MAP, and nodes and people are let in by the aws-auth ConfigMap.
+#
+# EKS refuses access entries on such a cluster, so none is rendered:
+# - iam.nodeRole.enabled: false when the cluster has no node role of its own,
+#   as here: each EKSNodeGroup imports the role of its node group.
+# - iam.nodeRole.accessEntry.enabled: false when it has one, and only the
+#   access entry is missing.
+#
+# See import-observe.yaml for what else an import states.
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: EKSCluster
+metadata:
+  name: legacy
+  namespace: example-env
+spec:
+  managementPolicies: ["Observe"]
+  externalName: legacy
+  clusterName: legacy
+  region: us-east-2
+  accountId: "123456789012"
+  version: "1.33"
+  ipFamily: ipv4
+  subnetIds:
+    - subnet-0000000000000000a
+    - subnet-0000000000000000b
+  encryptionEnabled: false
+  forProvider:
+    accessConfig:
+      authenticationMode: CONFIG_MAP
+      bootstrapClusterCreatorAdminPermissions: true
+    tags: {}
+  clusterAuth:
+    enabled: false
+  iam:
+    controlPlaneRole:
+      externalName: eksClusterRole
+      forProvider:
+        tags: {}
+    nodeRole:
+      enabled: false
+  oidc:
+    enabled: false
+  fargate:
+    enabled: false
+  karpenter:
+    enabled: false
+  addons:
+    vpcCni:
+      version: v1.20.4-eksbuild.2
+      forProvider:
+        tags: {}
+    coredns:
+      enabled: false
+    kubeProxy:
+      enabled: false
+    podIdentityAgent:
+      enabled: false
+    ebsCsi:
+      enabled: false
+  storage:
+    defaultClass:
+      enabled: false

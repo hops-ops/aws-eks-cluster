@@ -5,6 +5,7 @@
 {{- $readiness := $obs._readiness }}
 
 {{- if $ec.render.accessEntries }}
+{{- if $ec.iam.nodeRole.accessEntry.enabled }}
 ---
 apiVersion: eks.aws.m.upbound.io/v1beta1
 kind: AccessEntry
@@ -21,9 +22,14 @@ spec:
       name: {{ $ec.iam.nodeRoleName }}
     region: {{ $ec.cluster.region }}
     type: EC2_LINUX
+    {{- /* iam.nodeRole.accessEntry.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.iam.nodeRole.accessEntry.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
+{{- end }}
 
 {{- if $ec.render.defaultAdmin }}
 ---
@@ -158,6 +164,10 @@ spec:
     {{- if $entry.kubernetesGroups }}
     kubernetesGroups: {{ $entry.kubernetesGroups | toJson }}
     {{- end }}
+    {{- /* accessEntries[].forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $entry.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
@@ -261,7 +271,7 @@ spec:
 {{- end }}
 {{- end }}
 
-{{- if and $obs.nodeRole.ready (get $readiness "access-entry-node") }}
+{{- if and $ec.iam.nodeRole.accessEntry.enabled $obs.nodeRole.ready (get $readiness "access-entry-node") }}
 ---
 apiVersion: protection.crossplane.io/v1beta1
 kind: Usage
@@ -284,7 +294,7 @@ spec:
       name: {{ $ec.cluster.name }}-node-access
 {{- end }}
 
-{{- if and $obs.cluster.ready (get $readiness "access-entry-node") }}
+{{- if and $ec.iam.nodeRole.accessEntry.enabled $obs.cluster.ready (get $readiness "access-entry-node") }}
 ---
 apiVersion: protection.crossplane.io/v1beta1
 kind: Usage

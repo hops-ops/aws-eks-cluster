@@ -1,0 +1,51 @@
+# Observe a cluster whose EBS CSI driver uses a role with the policy AWS
+# manages (AmazonEBSCSIDriverPolicy), as the EKS documentation sets it up.
+#
+# - addons.ebsCsi.irsa.enabled false: the composition's IRSA has a policy of
+#   its own, which is not in AWS here. Neither is rendered, and the add-on
+#   does not wait for them.
+# - The role is stated in the add-on's forProvider, as for any add-on that
+#   has one: vpcCni here too. No XR imports these roles.
+#
+# See import-observe.yaml for what else an import states.
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: EKSCluster
+metadata:
+  name: legacy
+  namespace: example-env
+spec:
+  managementPolicies: ["Observe"]
+  externalName: legacy
+  clusterName: legacy
+  region: us-east-2
+  accountId: "123456789012"
+  version: "1.33"
+  ipFamily: ipv4
+  subnetIds:
+    - subnet-0000000000000000a
+    - subnet-0000000000000000b
+  encryptionEnabled: false
+  clusterAuth:
+    enabled: false
+  oidc:
+    enabled: false
+  fargate:
+    enabled: false
+  karpenter:
+    enabled: false
+  storage:
+    defaultClass:
+      enabled: false
+  addons:
+    vpcCni:
+      version: v1.18.3-eksbuild.2
+      forProvider:
+        serviceAccountRoleArn: arn:aws:iam::123456789012:role/vpc-cni
+        tags: {}
+    ebsCsi:
+      version: v1.41.0-eksbuild.1
+      irsa:
+        enabled: false
+      forProvider:
+        serviceAccountRoleArn: arn:aws:iam::123456789012:role/AmazonEKS_EBS_CSI_DriverRole
+        tags: {}

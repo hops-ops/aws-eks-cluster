@@ -3,74 +3,84 @@
 {{- $ec := $state.ekscluster }}
 {{- $obs := $state.observed }}
 
-{{- if $ec.render.fargate }}
+{{- range $profile := $ec.fargate.profiles }}
+{{- if $profile.render }}
+{{- $profileReady := get $obs._readiness $profile.resource | default false }}
 ---
 apiVersion: eks.aws.m.upbound.io/v1beta1
 kind: FargateProfile
 metadata:
-  name: {{ $ec.cluster.name }}-{{ $ec.fargate.profileName }}
+  name: {{ $profile.objectName }}
   labels: {{ $ec.labels | toJson }}
   annotations:
-    {{ setResourceNameAnnotation $ec.fargate.resourceName }}
-    crossplane.io/external-name: {{ $ec.fargate.profileName }}
+    {{ setResourceNameAnnotation $profile.resource }}
+    crossplane.io/external-name: {{ $profile.name | toJson }}
 spec:
   managementPolicies: {{ $ec.managementPolicies | toJson }}
   forProvider:
     clusterName: {{ $ec.cluster.name }}
+    {{- if $profile.roleArn }}
+    podExecutionRoleArn: {{ $profile.roleArn | toJson }}
+    {{- else }}
     podExecutionRoleArnRef:
-      name: {{ $ec.iam.fargateRoleName }}
+      name: {{ $profile.roleName }}
+    {{- end }}
     region: {{ $ec.cluster.region }}
     selector:
-    {{- range $selector := $ec.fargate.selectors }}
+    {{- range $selector := $profile.selectors }}
     - namespace: {{ $selector.namespace }}
       {{- if $selector.labels }}
       labels: {{ $selector.labels | toJson }}
       {{- end }}
     {{- end }}
-    {{- if $ec.fargate.subnetIds }}
-    subnetIds: {{ $ec.fargate.subnetIds | toJson }}
+    {{- if $profile.subnetIds }}
+    subnetIds: {{ $profile.subnetIds | toJson }}
     {{- else if $ec.cluster.observedSubnetIds }}
     subnetIds: {{ $ec.cluster.observedSubnetIds | toJson }}
     {{- else }}
     subnetIds: {{ $ec.cluster.subnetIds | toJson }}
     {{- end }}
-    tags: {{ merge (dict "Name" (printf "%s-%s" $ec.cluster.name $ec.fargate.profileName)) $ec.tags | toJson }}
+    tags: {{ merge (dict "Name" (printf "%s-%s" $ec.cluster.name $profile.name)) $ec.tags | toJson }}
+    {{- /* fargate.forProvider, fargate.additional[].forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $profile.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
 
-{{- if and $obs.fargateRole.ready $obs.fargateProfile.ready }}
+{{- if and $profile.roleName (get $obs._readiness $profile.roleResource) $profileReady }}
 ---
 apiVersion: protection.crossplane.io/v1beta1
 kind: Usage
 metadata:
-  name: {{ $ec.cluster.name }}-delete-{{ $ec.fargate.resourceName }}-before-role
+  name: {{ $ec.cluster.name }}-delete-{{ $profile.resource }}-before-role
   labels: {{ $ec.labels | toJson }}
   annotations:
-    {{ setResourceNameAnnotation (printf "delete-%s-before-role" $ec.fargate.resourceName) }}
+    {{ setResourceNameAnnotation (printf "delete-%s-before-role" $profile.resource) }}
 spec:
   replayDeletion: true
   of:
     apiVersion: iam.aws.m.upbound.io/v1beta1
     kind: Role
     resourceRef:
-      name: {{ $ec.iam.fargateRoleName }}
+      name: {{ $profile.roleName }}
   by:
     apiVersion: eks.aws.m.upbound.io/v1beta1
     kind: FargateProfile
     resourceRef:
-      name: {{ $ec.cluster.name }}-{{ $ec.fargate.profileName }}
+      name: {{ $profile.objectName }}
 {{- end }}
 
-{{- if and $obs.cluster.ready $obs.fargateProfile.ready }}
+{{- if and $obs.cluster.ready $profileReady }}
 ---
 apiVersion: protection.crossplane.io/v1beta1
 kind: Usage
 metadata:
-  name: {{ $ec.cluster.name }}-delete-{{ $ec.fargate.resourceName }}-before-cluster
+  name: {{ $ec.cluster.name }}-delete-{{ $profile.resource }}-before-cluster
   labels: {{ $ec.labels | toJson }}
   annotations:
-    {{ setResourceNameAnnotation (printf "delete-%s-before-cluster" $ec.fargate.resourceName) }}
+    {{ setResourceNameAnnotation (printf "delete-%s-before-cluster" $profile.resource) }}
 spec:
   replayDeletion: true
   of:
@@ -82,29 +92,30 @@ spec:
     apiVersion: eks.aws.m.upbound.io/v1beta1
     kind: FargateProfile
     resourceRef:
-      name: {{ $ec.cluster.name }}-{{ $ec.fargate.profileName }}
+      name: {{ $profile.objectName }}
 {{- end }}
 
-{{- if and $obs.fargateProfile.ready $obs.karpenterRelease.ready }}
+{{- if and (eq $profile.resource $ec.fargate.resourceName) $profileReady $obs.karpenterRelease.ready }}
 ---
 apiVersion: protection.crossplane.io/v1beta1
 kind: Usage
 metadata:
-  name: {{ $ec.cluster.name }}-delete-karpenter-release-before-{{ $ec.fargate.resourceName }}
+  name: {{ $ec.cluster.name }}-delete-karpenter-release-before-{{ $profile.resource }}
   labels: {{ $ec.labels | toJson }}
   annotations:
-    {{ setResourceNameAnnotation (printf "delete-karpenter-release-before-%s" $ec.fargate.resourceName) }}
+    {{ setResourceNameAnnotation (printf "delete-karpenter-release-before-%s" $profile.resource) }}
 spec:
   replayDeletion: true
   of:
     apiVersion: eks.aws.m.upbound.io/v1beta1
     kind: FargateProfile
     resourceRef:
-      name: {{ $ec.cluster.name }}-{{ $ec.fargate.profileName }}
+      name: {{ $profile.objectName }}
   by:
     apiVersion: helm.m.crossplane.io/v1beta1
     kind: Release
     resourceRef:
       name: {{ $ec.cluster.name }}-karpenter
+{{- end }}
 {{- end }}
 {{- end }}

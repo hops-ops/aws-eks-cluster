@@ -1,0 +1,143 @@
+# Observe a cluster whose Karpenter Hops did not install, with what Karpenter
+# has in AWS: the controller's role and policy, the interruption queue and its
+# policy, the EventBridge rules that feed it and their targets, and the
+# account's EC2 Spot service-linked role. The names are those the
+# terraform-aws-modules give them.
+#
+# - karpenter.release.enabled false: the namespace, the Helm release, the node
+#   classes and the node pools stay with whatever installed them.
+# - interruptionQueue.rules: the four rules of the composition, by its names,
+#   with the names they have in AWS. A rule AWS has not is enabled: false; one
+#   the composition has not is added under a name of its own.
+# - target.forProvider.targetId: how the provider finds the target of a rule.
+# - spotServiceLinkedRole: an account has one. A second cluster of the account
+#   that is imported sets enabled: false.
+#
+# See import-observe.yaml for what else an import states.
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: EKSCluster
+metadata:
+  name: legacy
+  namespace: example-env
+spec:
+  managementPolicies: ["Observe"]
+  externalName: legacy
+  clusterName: legacy
+  region: us-east-2
+  accountId: "123456789012"
+  version: "1.33"
+  ipFamily: ipv4
+  subnetIds:
+    - subnet-0000000000000000a
+    - subnet-0000000000000000b
+  encryptionEnabled: false
+  clusterAuth:
+    enabled: false
+  iam:
+    nodeRole:
+      enabled: false
+  oidc:
+    externalName: arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-2.amazonaws.com/id/ABCDEF1234567890
+    forProvider:
+      tags: {}
+  fargate:
+    enabled: false
+  storage:
+    defaultClass:
+      enabled: false
+  addons:
+    ebsCsi:
+      enabled: false
+  karpenter:
+    release:
+      enabled: false
+    spotServiceLinkedRole:
+      forProvider:
+        description: Default EC2 Spot Service Linked Role
+        tags: {}
+    irsa:
+      role:
+        externalName: KarpenterController-20240304101500000000000001
+        forProvider:
+          description: Karpenter controller IAM role
+          tags: {}
+          assumeRolePolicy: |
+            {
+              "Version": "2012-10-17",
+              "Statement": [{
+                "Effect": "Allow",
+                "Principal": {"Federated": "arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-2.amazonaws.com/id/ABCDEF1234567890"},
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {"StringEquals": {
+                  "oidc.eks.us-east-2.amazonaws.com/id/ABCDEF1234567890:sub": "system:serviceaccount:karpenter:karpenter"
+                }}
+              }]
+            }
+      policy:
+        externalName: KarpenterController-20240304101500000000000002
+        forProvider:
+          tags: {}
+          # The document in AWS, whole. Shortened here.
+          policy: |
+            {
+              "Version": "2012-10-17",
+              "Statement": [{
+                "Effect": "Allow",
+                "Action": ["sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:GetQueueUrl", "sqs:ReceiveMessage"],
+                "Resource": "arn:aws:sqs:us-east-2:123456789012:Karpenter-legacy"
+              }]
+            }
+    interruptionQueue:
+      name: Karpenter-legacy
+      externalName: https://sqs.us-east-2.amazonaws.com/123456789012/Karpenter-legacy
+      forProvider:
+        messageRetentionSeconds: 300
+        tags: {}
+      policy:
+        forProvider:
+          policy: |
+            {
+              "Version": "2012-10-17",
+              "Statement": [{
+                "Sid": "SqsWrite",
+                "Effect": "Allow",
+                "Principal": {"Service": ["events.amazonaws.com", "sqs.amazonaws.com"]},
+                "Action": "sqs:SendMessage",
+                "Resource": "arn:aws:sqs:us-east-2:123456789012:Karpenter-legacy"
+              }]
+            }
+      rules:
+        spot-interruption:
+          externalName: KarpenterSpotInterrupt-20240304101500000000000003
+          forProvider:
+            description: Karpenter interrupt - EC2 spot instance interruption warning
+            tags: {}
+          target:
+            forProvider:
+              targetId: KarpenterInterruptionQueueTarget
+        rebalance:
+          externalName: KarpenterInstanceRebalance-20240304101500000000000004
+          forProvider:
+            description: Karpenter interrupt - EC2 instance rebalance recommendation
+            tags: {}
+          target:
+            forProvider:
+              targetId: KarpenterInterruptionQueueTarget
+        instance-state-change:
+          externalName: KarpenterInstanceStateChange-20240304101500000000000005
+          forProvider:
+            description: Karpenter interrupt - EC2 instance state-change notification
+            tags: {}
+          target:
+            forProvider:
+              targetId: KarpenterInterruptionQueueTarget
+        scheduled-change:
+          enabled: false
+        capacity-reservation:
+          externalName: KarpenterCapacityReservation-20240304101500000000000006
+          forProvider:
+            eventPattern: '{"detail-type":["EC2 Capacity Reservation Instance Interruption Warning"],"source":["aws.ec2"]}'
+            tags: {}
+          target:
+            forProvider:
+              targetId: KarpenterInterruptionQueueTarget

@@ -43,6 +43,24 @@
   {{- $defaultStorageClassEnabled = $defaultStorageClass.enabled }}
 {{- end }}
 
+{{- $clusterAuth := $spec.clusterAuth | default dict }}
+{{- $clusterAuthEnabled := true }}
+{{- if hasKey $clusterAuth "enabled" }}
+  {{- $clusterAuthEnabled = $clusterAuth.enabled }}
+{{- end }}
+
+{{- $nodeRole := $iam.nodeRole | default dict }}
+{{- $nodeRoleEnabled := true }}
+{{- if hasKey $nodeRole "enabled" }}
+  {{- $nodeRoleEnabled = $nodeRole.enabled }}
+{{- end }}
+{{- /* The access entry is the node role's: without the role there is none. */}}
+{{- $nodeAccessEntry := $nodeRole.accessEntry | default dict }}
+{{- $nodeAccessEntryEnabled := $nodeRoleEnabled }}
+{{- if and $nodeRoleEnabled (hasKey $nodeAccessEntry "enabled") }}
+  {{- $nodeAccessEntryEnabled = $nodeAccessEntry.enabled }}
+{{- end }}
+
 {{- $oidcEnabled := true }}
 {{- if hasKey $oidc "enabled" }}
   {{- $oidcEnabled = $oidc.enabled }}
@@ -65,9 +83,45 @@
   {{- $fargateResourceName = printf "fargate-profile-%s" $fargateProfileName }}
 {{- end }}
 
+{{- $fargateRole := $fargate.podExecutionRole | default dict }}
+{{- /* fargate.additional: further profiles. One that gives podExecutionRole has
+     a role of its own, or the existing one at podExecutionRole.arn; any other
+     runs its pods as the role of fargate.podExecutionRole. */}}
+{{- $additionalProfiles := list }}
+{{- range $extra := $fargate.additional | default list }}
+  {{- $extraRole := $extra.podExecutionRole | default dict }}
+  {{- $additionalProfiles = append $additionalProfiles (dict
+    "name" $extra.name
+    "selectors" $extra.selectors
+    "subnetIds" ($extra.subnetIds | default list)
+    "forProvider" ($extra.forProvider | default dict)
+    "ownRole" (and (hasKey $extra "podExecutionRole") (not $extraRole.arn))
+    "podExecutionRole" (dict
+      "arn" ($extraRole.arn | default "")
+      "externalName" ($extraRole.externalName | default "")
+      "forProvider" ($extraRole.forProvider | default dict)
+    )
+  ) }}
+{{- end }}
+
 {{- $karpenterEnabled := true }}
 {{- if hasKey $karpenter "enabled" }}
   {{- $karpenterEnabled = $karpenter.enabled }}
+{{- end }}
+{{- $karpenterRelease := $karpenter.release | default dict }}
+{{- $karpenterReleaseEnabled := true }}
+{{- if hasKey $karpenterRelease "enabled" }}
+  {{- $karpenterReleaseEnabled = $karpenterRelease.enabled }}
+{{- end }}
+{{- $karpenterIrsa := $karpenter.irsa | default dict }}
+{{- $karpenterIrsaEnabled := true }}
+{{- if hasKey $karpenterIrsa "enabled" }}
+  {{- $karpenterIrsaEnabled = $karpenterIrsa.enabled }}
+{{- end }}
+{{- $spotRole := $karpenter.spotServiceLinkedRole | default dict }}
+{{- $spotRoleEnabled := true }}
+{{- if hasKey $spotRole "enabled" }}
+  {{- $spotRoleEnabled = $spotRole.enabled }}
 {{- end }}
 {{- $karpenterNamespace := $karpenter.namespace | default "karpenter" }}
 {{- $karpenterReleaseName := $karpenter.releaseName | default "karpenter" }}
@@ -76,6 +130,45 @@
 {{- $karpenterQueueEnabled := true }}
 {{- if hasKey $karpenterQueue "enabled" }}
   {{- $karpenterQueueEnabled = $karpenterQueue.enabled }}
+{{- end }}
+{{- $karpenterQueuePolicy := $karpenterQueue.policy | default dict }}
+{{- $karpenterQueuePolicyEnabled := true }}
+{{- if hasKey $karpenterQueuePolicy "enabled" }}
+  {{- $karpenterQueuePolicyEnabled = $karpenterQueuePolicy.enabled }}
+{{- end }}
+{{- /* The four rules Karpenter needs, then any other of
+     karpenter.interruptionQueue.rules, which has a pattern of its own. */}}
+{{- $defaultRules := list
+  (dict "name" "spot-interruption" "pattern" "{\"source\":[\"aws.ec2\"],\"detail-type\":[\"EC2 Spot Instance Interruption Warning\"]}")
+  (dict "name" "rebalance" "pattern" "{\"source\":[\"aws.ec2\"],\"detail-type\":[\"EC2 Instance Rebalance Recommendation\"]}")
+  (dict "name" "instance-state-change" "pattern" "{\"source\":[\"aws.ec2\"],\"detail-type\":[\"EC2 Instance State-change Notification\"]}")
+  (dict "name" "scheduled-change" "pattern" "{\"source\":[\"aws.health\"],\"detail-type\":[\"AWS Health Event\"]}")
+}}
+{{- $ruleSettings := $karpenterQueue.rules | default dict }}
+{{- $ruleNames := list }}
+{{- range $rule := $defaultRules }}
+  {{- $ruleNames = append $ruleNames $rule.name }}
+{{- end }}
+{{- $rules := $defaultRules }}
+{{- range $name, $_ := $ruleSettings }}
+  {{- if not (has $name $ruleNames) }}
+    {{- $rules = append $rules (dict "name" $name "pattern" "") }}
+  {{- end }}
+{{- end }}
+{{- $karpenterRules := list }}
+{{- range $rule := $rules }}
+  {{- $setting := get $ruleSettings $rule.name | default dict }}
+  {{- $objectName := printf "%s-karpenter-%s" $spec.clusterName $rule.name }}
+  {{- if not (and (hasKey $setting "enabled") (not $setting.enabled)) }}
+    {{- $karpenterRules = append $karpenterRules (dict
+      "name" $rule.name
+      "pattern" $rule.pattern
+      "objectName" $objectName
+      "awsName" ($setting.externalName | default $objectName)
+      "forProvider" ($setting.forProvider | default dict)
+      "targetForProvider" (($setting.target | default dict).forProvider | default dict)
+    ) }}
+  {{- end }}
 {{- end }}
 # renovate: datasource=docker depName=karpenter/karpenter registryUrl=https://public.ecr.aws
 {{- $karpenterChartVersion := $karpenter.chartVersion | default "1.15.5" }}
@@ -129,8 +222,16 @@
     "enabled" $enabled
     "version" ($raw.version | default "")
     "configurationValues" ($raw.configurationValues | default ($defaults.configurationValues | default ""))
+    "forProvider" ($raw.forProvider | default dict)
+    "irsa" ($raw.irsa | default dict)
   ) }}
 {{- end }}
+{{- $ebsCsiIrsaEnabled := true }}
+{{- if hasKey $effectiveAddons.ebsCsi.irsa "enabled" }}
+  {{- $ebsCsiIrsaEnabled = $effectiveAddons.ebsCsi.irsa.enabled }}
+{{- end }}
+{{- $effectiveAddons = set $effectiveAddons "ebsCsi" (set $effectiveAddons.ebsCsi "irsaEnabled" $ebsCsiIrsaEnabled) }}
+{{- $additionalAddons := $addons.additional | default list }}
 
 {{- $effective := dict
   "name" $name
@@ -162,16 +263,38 @@
   "encryptionEnabled" $encryptionEnabled
   "managementPolicies" ($spec.managementPolicies | default (list "*"))
   "externalName" ($spec.externalName | default "")
+  "forProvider" ($spec.forProvider | default dict)
+  "clusterAuth" (dict "enabled" $clusterAuthEnabled)
   "adminRoleArn" ($spec.adminRoleArn | default "")
   "accessEntries" ($spec.accessEntries | default list)
-  "kms" (dict "externalName" ($kms.externalName | default ""))
+  "kms" (dict
+    "externalName" ($kms.externalName | default "")
+    "forProvider" ($kms.forProvider | default dict)
+    "alias" (dict "externalName" (($kms.alias | default dict).externalName | default ""))
+  )
   "iam" (dict
-    "controlPlaneRole" (dict "externalName" (($iam.controlPlaneRole | default dict).externalName | default ""))
-    "nodeRole" (dict "externalName" (($iam.nodeRole | default dict).externalName | default ""))
+    "controlPlaneRole" (dict
+      "externalName" (($iam.controlPlaneRole | default dict).externalName | default "")
+      "forProvider" (($iam.controlPlaneRole | default dict).forProvider | default dict)
+    )
+    "nodeRole" (dict
+      "enabled" $nodeRoleEnabled
+      "externalName" ($nodeRole.externalName | default "")
+      "forProvider" ($nodeRole.forProvider | default dict)
+      "accessEntry" (dict
+        "enabled" $nodeAccessEntryEnabled
+        "forProvider" ($nodeAccessEntry.forProvider | default dict)
+      )
+    )
+    "nodeCniIpv6Policy" (dict
+      "externalName" (($iam.nodeCniIpv6Policy | default dict).externalName | default "")
+      "forProvider" (($iam.nodeCniIpv6Policy | default dict).forProvider | default dict)
+    )
   )
   "oidc" (dict
     "enabled" $oidcEnabled
     "externalName" ($oidc.externalName | default "")
+    "forProvider" ($oidc.forProvider | default dict)
   )
   "fargate" (dict
     "enabled" $fargateEnabled
@@ -179,7 +302,13 @@
     "subnetIds" $fargateSubnetIds
     "resourceName" $fargateResourceName
     "selectors" $fargateSelectors
-    "podExecutionRole" (dict "externalName" (($fargate.podExecutionRole | default dict).externalName | default ""))
+    "forProvider" ($fargate.forProvider | default dict)
+    "podExecutionRole" (dict
+      "arn" ($fargateRole.arn | default "")
+      "externalName" ($fargateRole.externalName | default "")
+      "forProvider" ($fargateRole.forProvider | default dict)
+    )
+    "additional" $additionalProfiles
   )
   "karpenter" (dict
     "enabled" $karpenterEnabled
@@ -189,11 +318,23 @@
     "serviceAccountName" $karpenterServiceAccount
     "values" ($karpenter.values | default dict)
     "overrideAllValues" ($karpenter.overrideAllValues | default dict)
-    "irsa" ($karpenter.irsa | default dict)
+    "releaseEnabled" $karpenterReleaseEnabled
+    "irsaEnabled" $karpenterIrsaEnabled
+    "irsa" $karpenterIrsa
+    "spotServiceLinkedRole" (dict
+      "enabled" $spotRoleEnabled
+      "forProvider" ($spotRole.forProvider | default dict)
+    )
     "interruptionQueue" (dict
       "enabled" $karpenterQueueEnabled
       "name" ($karpenterQueue.name | default $spec.clusterName)
       "externalName" ($karpenterQueue.externalName | default "")
+      "forProvider" ($karpenterQueue.forProvider | default dict)
+      "policy" (dict
+        "enabled" $karpenterQueuePolicyEnabled
+        "forProvider" ($karpenterQueuePolicy.forProvider | default dict)
+      )
+      "rules" $karpenterRules
     )
     "nodeClasses" (dict
       "default" (merge (dict
@@ -232,6 +373,7 @@
     )
   )
   "addons" $effectiveAddons
+  "additionalAddons" $additionalAddons
   "storage" (dict "defaultClass" (dict "enabled" $defaultStorageClassEnabled))
 }}
 

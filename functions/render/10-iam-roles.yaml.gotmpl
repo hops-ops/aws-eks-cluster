@@ -35,10 +35,15 @@ spec:
     {{- if $ec.iam.permissionsBoundary }}
     permissionsBoundary: {{ $ec.iam.permissionsBoundary }}
     {{- end }}
+    {{- /* iam.controlPlaneRole.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.iam.controlPlaneRole.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
 
+{{ if $ec.iam.nodeRole.enabled }}
 ---
 apiVersion: iam.aws.m.upbound.io/v1beta1
 kind: Role
@@ -70,21 +75,26 @@ spec:
     {{- if $ec.iam.permissionsBoundary }}
     permissionsBoundary: {{ $ec.iam.permissionsBoundary }}
     {{- end }}
+    {{- /* iam.nodeRole.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $ec.iam.nodeRole.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}
+{{ end }}
 
-{{ if $ec.fargate.enabled }}
+{{ range $role := $ec.fargate.roles }}
 ---
 apiVersion: iam.aws.m.upbound.io/v1beta1
 kind: Role
 metadata:
-  name: {{ $ec.iam.fargateRoleName }}
+  name: {{ $role.name }}
   labels: {{ $ec.labels | toJson }}
   annotations:
-    {{ setResourceNameAnnotation "iam-role-fargate" }}
-    {{- if $ec.iam.fargateRole.externalName }}
-    crossplane.io/external-name: {{ $ec.iam.fargateRole.externalName }}
+    {{ setResourceNameAnnotation $role.resource }}
+    {{- if $role.externalName }}
+    crossplane.io/external-name: {{ $role.externalName | toJson }}
     {{- end }}
 spec:
   managementPolicies: {{ $ec.managementPolicies | toJson }}
@@ -102,9 +112,13 @@ spec:
           }
         ]
       }
-    tags: {{ merge (dict "Name" $ec.iam.fargateRoleName) $ec.tags | toJson }}
+    tags: {{ merge (dict "Name" $role.name) $ec.tags | toJson }}
     {{- if $ec.iam.permissionsBoundary }}
     permissionsBoundary: {{ $ec.iam.permissionsBoundary }}
+    {{- end }}
+    {{- /* fargate.podExecutionRole.forProvider, fargate.additional[].podExecutionRole.forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $role.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
     {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}

@@ -14,9 +14,14 @@
   (dict "key" "podIdentityAgent" "resource" "pod-identity-agent" "addonName" "eks-pod-identity-agent")
   (dict "key" "ebsCsi" "resource" "ebs-csi" "addonName" "aws-ebs-csi-driver")
 }}
+{{- /* addons.additional: any other add-on, by its name in EKS. A name may hold
+     "_" and capitals, which a Kubernetes name may not. */}}
+{{- range $extra := $ec.additionalAddons }}
+  {{- $addons = append $addons (dict "key" "" "resource" ($extra.name | replace "_" "-" | lower) "addonName" $extra.name "cfg" (merge (dict "enabled" true) $extra)) }}
+{{- end }}
 {{- range $addon := $addons }}
-{{- $cfg := get $ec.addons $addon.key }}
-{{- $hasEbsRole := or (ne $addon.key "ebsCsi") (ne ($obs.ebsCsiIrsa.roleArn | default "") "") }}
+{{- $cfg := $addon.cfg | default (get $ec.addons $addon.key) }}
+{{- $hasEbsRole := or (ne $addon.key "ebsCsi") (not $cfg.irsaEnabled) (ne ($obs.ebsCsiIrsa.roleArn | default "") "") }}
 {{- $isCoredns := eq $addon.key "coredns" }}
 {{- $hasFargateProfile := or (not $isCoredns) (not $ec.fargate.enabled) (ne ($obs.fargateProfile.id | default "") "") $keepCoredns }}
 {{- if and $cfg.enabled $hasEbsRole $hasFargateProfile (or $ec.render.addons (and $isCoredns $observedCoredns)) }}
@@ -31,7 +36,7 @@ metadata:
 spec:
   managementPolicies: {{ $ec.managementPolicies | toJson }}
   forProvider:
-    addonName: {{ $addon.addonName }}
+    addonName: {{ $addon.addonName | toJson }}
     {{- if $cfg.version }}
     addonVersion: {{ $cfg.version | quote }}
     {{- end }}
@@ -39,13 +44,17 @@ spec:
     {{- if $cfg.configurationValues }}
     configurationValues: {{ $cfg.configurationValues | quote }}
     {{- end }}
-    {{- if and (eq $addon.key "ebsCsi") (ne ($obs.ebsCsiIrsa.roleArn | default "") "") }}
+    {{- if and (eq $addon.key "ebsCsi") $cfg.irsaEnabled (ne ($obs.ebsCsiIrsa.roleArn | default "") "") }}
     serviceAccountRoleArn: {{ $obs.ebsCsiIrsa.roleArn }}
     {{- end }}
     region: {{ $ec.cluster.region }}
     resolveConflictsOnCreate: OVERWRITE
     resolveConflictsOnUpdate: OVERWRITE
     tags: {{ merge (dict "Name" (printf "%s-%s" $ec.cluster.name $addon.resource)) $ec.tags | toJson }}
+    {{- /* addons.<key>.forProvider, addons.additional[].forProvider: each key replaces the whole value written above. */}}
+    {{- range $key, $value := $cfg.forProvider }}
+    {{ $key | toJson }}: {{ $value | toJson }}
+    {{- end }}
   providerConfigRef:
     name: {{ $ec.providerConfig.name }}
     kind: {{ $ec.providerConfig.kind }}

@@ -1,0 +1,107 @@
+apiVersion: iam.aws.m.upbound.io/v1beta1
+kind: Role
+metadata:
+  namespace: example-env
+  name: legacy-controlplane
+  annotations:
+    crossplane.io/composition-resource-name: iam-role-controlplane
+    gotemplating.fn.crossplane.io/composition-resource-name: iam-role-controlplane
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:iam::123456789012:role/eksctl-legacy-cluster-ServiceRole-1A2B3C4D5E6F
+    id: eksctl-legacy-cluster-ServiceRole-1A2B3C4D5E6F
+    name: eksctl-legacy-cluster-ServiceRole-1A2B3C4D5E6F
+---
+apiVersion: iam.aws.m.upbound.io/v1beta1
+kind: Role
+metadata:
+  namespace: example-env
+  name: legacy-node
+  annotations:
+    crossplane.io/composition-resource-name: iam-role-node
+    gotemplating.fn.crossplane.io/composition-resource-name: iam-role-node
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:iam::123456789012:role/eks/legacy-nodes
+    id: legacy-nodes
+    name: legacy-nodes
+---
+apiVersion: kms.aws.m.upbound.io/v1beta1
+kind: Key
+metadata:
+  namespace: example-env
+  name: legacy-secrets
+  annotations:
+    crossplane.io/composition-resource-name: kms-key
+    gotemplating.fn.crossplane.io/composition-resource-name: kms-key
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:kms:us-east-2:123456789012:key/12345678-1234-1234-1234-123456789012
+    keyId: 12345678-1234-1234-1234-123456789012
+---
+apiVersion: eks.aws.m.upbound.io/v1beta1
+kind: Cluster
+metadata:
+  namespace: example-env
+  name: legacy
+  annotations:
+    crossplane.io/composition-resource-name: cluster
+    gotemplating.fn.crossplane.io/composition-resource-name: cluster
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+    reason: Available
+  atProvider:
+    arn: arn:aws:eks:us-east-2:123456789012:cluster/legacy
+    endpoint: https://ABCDEF1234567890.gr7.us-east-2.eks.amazonaws.com
+    id: legacy
+    identity:
+    - oidc:
+      - issuer: https://oidc.eks.us-east-2.amazonaws.com/id/ABCDEF1234567890
+    status: ACTIVE
+    vpcConfig:
+      clusterSecurityGroupId: sg-0123456789abcdef0
+      subnetIds:
+      - subnet-0000000000000000a
+      - subnet-0000000000000000b
+---
+apiVersion: iam.aws.m.upbound.io/v1beta1
+kind: OpenIDConnectProvider
+metadata:
+  namespace: example-env
+  name: legacy
+  annotations:
+    crossplane.io/composition-resource-name: oidc-provider
+    gotemplating.fn.crossplane.io/composition-resource-name: oidc-provider
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  atProvider:
+    arn: arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-2.amazonaws.com/id/ABCDEF1234567890
+---
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: IRSA
+metadata:
+  namespace: example-env
+  name: legacy-ebs-csi
+  annotations:
+    crossplane.io/composition-resource-name: ebs-csi-irsa
+    gotemplating.fn.crossplane.io/composition-resource-name: ebs-csi-irsa
+status:
+  conditions:
+  - type: Ready
+    status: 'True'
+  role:
+    arn: arn:aws:iam::123456789012:role/eksctl-legacy-addon-aws-ebs-csi-driver-Role1-1A2B3C4D5E6F
+    name: eksctl-legacy-addon-aws-ebs-csi-driver-Role1-1A2B3C4D5E6F
